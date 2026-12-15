@@ -515,7 +515,7 @@ class RestroWaiterWorkflowTest {
     val slowAlphaGate = CompletableDeferred<Unit>()
     fakeApi.tableGates["rest_alpha"] = slowAlphaGate
     vm.refreshActiveRestaurantTables()
-    pumpMain(60)
+    awaitState(vm) { it.isSyncingTables && !fakeApi.tableGates.containsKey("rest_alpha") }
 
     vm.switchRestaurant("rest_beta")
     val betaState = awaitState(vm) {
@@ -544,7 +544,31 @@ class RestroWaiterWorkflowTest {
     )
     fakeApi.nextSessionRestaurants = listOf(fakeApi.restAlpha)
     fakeApi.nextTablesError = RestroApiException.Forbidden("Membership revoked", code = "MEMBERSHIP_REVOKED")
+    val membershipGate = QrInboxReadGate()
+    val fallbackGate = CompletableDeferred<Unit>()
+    fakeApi.nextMembershipReadGate = membershipGate
+    fakeApi.tableGates["rest_alpha"] = fallbackGate
     vm.refreshActiveRestaurantTables()
+    try {
+      awaitState(vm) { membershipGate.captured.isCompleted }
+      assertTrue("Revocation recovery must remain syncing", vm.uiState.value.isSyncingTables)
+      runBlocking {
+        assertTrue(app.database.waiterDao().getTablesForRestaurant("rest_beta").isEmpty())
+      }
+      membershipGate.release.complete(Unit)
+      awaitState(vm) {
+        it.activeRestaurant.id == "rest_alpha" &&
+          !fakeApi.tableGates.containsKey("rest_alpha")
+      }
+      assertTrue("Fallback server read is still blocked; sync must not report completion",
+        vm.uiState.value.isSyncingTables)
+      runBlocking {
+        assertEquals("rest_alpha", app.settingsDataStore.settingsFlow.first().activeRestaurantId)
+      }
+    } finally {
+      membershipGate.release.complete(Unit)
+      fallbackGate.complete(Unit)
+    }
     val switchedAfterRevoke = awaitState(vm) {
       !it.isSignedOut && it.activeRestaurant.id == "rest_alpha" && !it.isSyncingTables
     }
@@ -745,6 +769,7 @@ class RestroWaiterWorkflowTest {
 
   private class FakeRestroStaffApi : RestroStaffApi {
     var nextQrInboxReadGate: QrInboxReadGate? = null
+    var nextMembershipReadGate: QrInboxReadGate? = null
     var qrApprovalCalls = 0
     var qrRejectionCalls = 0
     var qrInboxCalls = 0
@@ -888,6 +913,11 @@ class RestroWaiterWorkflowTest {
     }
 
     override suspend fun fetchMemberships(sessionToken: String): Result<Pair<List<RemoteRestaurantDto>, List<RemoteMembershipDto>>> {
+      nextMembershipReadGate?.let { gate ->
+        nextMembershipReadGate = null
+        gate.captured.complete(Unit)
+        gate.release.await()
+      }
       return Result.success(nextSessionRestaurants to nextSessionMemberships)
     }
 

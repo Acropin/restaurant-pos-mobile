@@ -110,10 +110,13 @@ class ServeDeskRepository(
     }
   }
 
-  suspend fun purgeSingleRestaurantCache(restaurantId: String) {
+  suspend fun purgeSingleRestaurantCache(restaurantId: String, guard: TenantWriteGuard? = null) {
     if (restaurantId.isBlank()) return
     cacheWriteMutex.withLock {
       database.withTransaction {
+        if (guard != null && !guard.isValid()) {
+          throw CancellationException("Tenant write invalidated before revocation purge")
+        }
         purgeRestaurantDataInTx(restaurantId)
         dao.deleteMembershipsForRestaurant(restaurantId)
         dao.deleteRestaurantById(restaurantId)
