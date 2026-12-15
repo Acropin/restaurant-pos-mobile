@@ -50,7 +50,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -244,8 +246,16 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
   private var pendingSignOutJob: Job? = null
 
   private val inviteAcceptMutex = Mutex()
+  private class TableSyncFlight(val generation: Long) {
+    val completion = CompletableDeferred<Result<TablesResponse>>()
+  }
+
   private val inFlightSyncLock = Any()
-  private val inFlightTableSync = HashMap<String, CompletableDeferred<Result<TablesResponse>>>()
+  private val inFlightTableSync = HashMap<String, TableSyncFlight>()
+  // Generation tracks when a read starts, not when it returns.
+  private var lastStartedSyncGeneration = 0L
+  private var lastCompletedSyncKey: String? = null
+  private var lastCompletedSyncGeneration = 0L
 
   // Prevents duplicate execution from rapid double-taps on order/payment actions.
   private val inFlightActions = ConcurrentHashMap.newKeySet<String>()
@@ -905,93 +915,122 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
   private suspend fun refreshActiveRestaurantTablesInternal(
     expectedEpoch: Long,
     restaurantId: String,
-    bypassTtl: Boolean = false
+    bypassTtl: Boolean = false,
+    afterMutation: Boolean = false
   ) {
-    val snap = sessionStore.getSessionSnapshot()
-    val token = snap.sessionToken
-    if (snap.authMode != AuthSessionMode.RESTRO_LIVE || token.isNullOrBlank()) return
-    if (snap.isExpiredAt(currentTimeMillis())) {
-      handleSessionExpiredOrRevoked("Session expired. Sign in again to refresh tables.")
-      return
+    // A confirmed mutation needs a read that started after its acknowledgement.
+    val minimumGeneration = synchronized(inFlightSyncLock) {
+      if (afterMutation) lastStartedSyncGeneration + 1L else 0L
     }
-    if (!restroApi.isConfigured()) return
-
-    if (!bypassTtl) {
-      val lastSync = _lastSyncByRestaurant.value[restaurantId]
-      val now = currentTimeMillis()
-      if (lastSync != null && (now - lastSync) < FOREGROUND_REVALIDATION_TTL_MS) {
-        return
-      }
-    }
-
     val syncKey = "$expectedEpoch:$restaurantId"
-    var existingDeferred: CompletableDeferred<Result<TablesResponse>>? = null
-    var ownDeferred: CompletableDeferred<Result<TablesResponse>>? = null
-    synchronized(inFlightSyncLock) {
-      val current = inFlightTableSync[syncKey]
-      if (current != null && !current.isCompleted) {
-        existingDeferred = current
-      } else {
-        val created = CompletableDeferred<Result<TablesResponse>>()
-        ownDeferred = created
-        inFlightTableSync[syncKey] = created
-      }
-    }
 
-    existingDeferred?.let {
-      it.await()
-      return
-    }
-
-    val createdDeferred = ownDeferred!!
-    val accountScope = snap.accountScope ?: activeAccountGuardScope
-    val guard = buildTenantWriteGuard(expectedEpoch, accountScope, restaurantId)
-
-    _authUiMeta.value = _authUiMeta.value.copy(isSyncingTables = true, tableSyncError = null)
-    try {
-      val res = executeTablesSyncWithBackoff(token, restaurantId, guard)
-      createdDeferred.complete(res)
-
-      if (!guard.isValid() || uiState.value.activeRestaurant.id != restaurantId) {
+    while (true) {
+      currentCoroutineContext().ensureActive()
+      if (expectedEpoch != restaurantEpoch || activeRestaurantGuardId != restaurantId || _isSignedOut.value) return
+      val snap = sessionStore.getSessionSnapshot()
+      val token = snap.sessionToken
+      if (snap.authMode != AuthSessionMode.RESTRO_LIVE || token.isNullOrBlank()) return
+      val accountScope = snap.accountScope ?: activeAccountGuardScope
+      val guard = buildTenantWriteGuard(expectedEpoch, accountScope, restaurantId)
+      if (!guard.isValid()) return
+      if (snap.isExpiredAt(currentTimeMillis())) {
+        handleSessionExpiredOrRevoked("Session expired. Sign in again to refresh tables.")
         return
       }
+      if (!restroApi.isConfigured()) return
 
-      res.onSuccess { payload ->
-        val syncedAt = currentTimeMillis()
-        _tickerMillis.value = syncedAt
-        _lastSyncByRestaurant.update { it + (payload.restaurantId to syncedAt) }
-        _authUiMeta.value = _authUiMeta.value.copy(
-          isSyncingTables = false,
-          tableSyncError = null,
-          supportedActionsByRestaurant = _authUiMeta.value.supportedActionsByRestaurant +
-            (payload.restaurantId to payload.supportedActions)
-        )
-      }.onFailure { err ->
-        if (err is CancellationException) return@onFailure
+      if (!bypassTtl && !afterMutation) {
+        val lastSync = _lastSyncByRestaurant.value[restaurantId]
+        val now = currentTimeMillis()
+        if (lastSync != null && (now - lastSync) < FOREGROUND_REVALIDATION_TTL_MS) return
+      }
+
+      val (flight, ownsFlight) = synchronized(inFlightSyncLock) {
+        // A different caller may already have completed the required fresh read.
+        if (afterMutation && lastCompletedSyncKey == syncKey &&
+          lastCompletedSyncGeneration >= minimumGeneration) return
+        val existing = inFlightTableSync[syncKey]
+        if (existing != null && !existing.completion.isCompleted) {
+          existing to false
+        } else {
+          val created = TableSyncFlight(++lastStartedSyncGeneration)
+          inFlightTableSync[syncKey] = created
+          created to true
+        }
+      }
+
+      if (!ownsFlight) {
+        try {
+          flight.completion.await()
+        } catch (cancelled: CancellationException) {
+          // Retry only if this waiter itself is still active; recheck tenant.
+          currentCoroutineContext().ensureActive()
+          if (!afterMutation) throw cancelled
+          continue
+        }
+        if (!afterMutation || flight.generation >= minimumGeneration) return
+        // A pre-mutation read cannot satisfy a post-mutation refresh.
+        continue
+      }
+
+      var outcome: Result<TablesResponse>? = null
+      var failure: Throwable? = null
+      _authUiMeta.value = _authUiMeta.value.copy(isSyncingTables = true, tableSyncError = null)
+      try {
+        val res = executeTablesSyncWithBackoff(token, restaurantId, guard)
+        outcome = res
+
+        if (!guard.isValid() || uiState.value.activeRestaurant.id != restaurantId) return
+
+        res.onSuccess { payload ->
+          val syncedAt = currentTimeMillis()
+          _tickerMillis.value = syncedAt
+          _lastSyncByRestaurant.update { it + (payload.restaurantId to syncedAt) }
+          _authUiMeta.value = _authUiMeta.value.copy(
+            isSyncingTables = false,
+            tableSyncError = null,
+            supportedActionsByRestaurant = _authUiMeta.value.supportedActionsByRestaurant +
+              (payload.restaurantId to payload.supportedActions)
+          )
+        }.onFailure { err ->
+          if (err is CancellationException) return@onFailure
+          when {
+            err is RestroApiException.Unauthenticated -> {
+              handleSessionExpiredOrRevoked(err.message ?: "Session expired. Please sign in again.")
+            }
+            err is RestroApiException.Forbidden && isMembershipRevocationCode(err.code) -> {
+              handleSingleRestaurantRevocation(token, accountScope, snap.staffName ?: snap.staffEmail ?: "Waiter", restaurantId)
+            }
+            else -> {
+              _authUiMeta.value = _authUiMeta.value.copy(
+                isSyncingTables = false,
+                tableSyncError = err.message ?: "Network error syncing data — showing cached view."
+              )
+            }
+          }
+        }
+      } catch (err: Throwable) {
+        failure = err
+        throw err
+      } finally {
+        // Do not release the flight until all cache writes and state updates end.
+        synchronized(inFlightSyncLock) {
+          if (inFlightTableSync[syncKey] === flight) {
+            if (failure == null && outcome?.isSuccess == true && guard.isValid()) {
+              lastCompletedSyncKey = syncKey
+              lastCompletedSyncGeneration = flight.generation
+            }
+            inFlightTableSync.remove(syncKey)
+          }
+        }
+        val error = failure
         when {
-          err is RestroApiException.Unauthenticated -> {
-            handleSessionExpiredOrRevoked(err.message ?: "Session expired. Please sign in again.")
-          }
-          err is RestroApiException.Forbidden && isMembershipRevocationCode(err.code) -> {
-            handleSingleRestaurantRevocation(token, accountScope, snap.staffName ?: snap.staffEmail ?: "Waiter", restaurantId)
-          }
-          else -> {
-            _authUiMeta.value = _authUiMeta.value.copy(
-              isSyncingTables = false,
-              tableSyncError = err.message ?: "Network error syncing data — showing cached view."
-            )
-          }
+          error is CancellationException -> flight.completion.cancel(error)
+          error != null -> flight.completion.completeExceptionally(error)
+          else -> flight.completion.complete(checkNotNull(outcome))
         }
       }
-    } catch (c: CancellationException) {
-      createdDeferred.cancel(c)
-      throw c
-    } finally {
-      synchronized(inFlightSyncLock) {
-        if (inFlightTableSync[syncKey] === createdDeferred) {
-          inFlightTableSync.remove(syncKey)
-        }
-      }
+      return
     }
   }
 
@@ -1452,7 +1491,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
           payloadJson = JSONObject().put("guestCount", guestCount.coerceIn(1, 20))
         )
         res.onSuccess {
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("Table seated ($guestCount guests)")
           if (openOrderAfter) {
             _subDestination.value = SubDestination.OrderEntry(tableId)
@@ -1487,7 +1526,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
           payloadJson = JSONObject().put("targetTableId", toTableId)
         )
         res.onSuccess {
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("Order moved to new table")
           _subDestination.value = SubDestination.TableDetail(toTableId)
         }.onFailure { err ->
@@ -1520,7 +1559,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
           payloadJson = JSONObject().put("targetTableId", primaryTableId)
         )
         res.onSuccess {
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("Tables merged into single bill")
         }.onFailure { err ->
           handleApiFailure(err, restaurantId = restaurantId, isTenantAction = true)
@@ -1551,7 +1590,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
           idempotencyKey = UUID.randomUUID().toString()
         )
         res.onSuccess {
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("Table marked Bill Pending")
         }.onFailure { err ->
           handleApiFailure(err, restaurantId = restaurantId, isTenantAction = true)
@@ -1615,7 +1654,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
         )
         submitRes.onSuccess {
           _cartByTable.update { map -> map - tableId }
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("${drafts.sumOf { it.quantity }} dish(es) submitted")
           _subDestination.value = SubDestination.TableDetail(tableId)
         }.onFailure { err ->
@@ -1669,7 +1708,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
               return@launch
             }
         }
-        refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+        refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
         _snackMessages.tryEmit("Fired $totalFired held dish(es) to kitchen")
       } finally {
         _isSubmittingAction.value = false
@@ -1692,7 +1731,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
         val epoch = restaurantEpoch
         val res = restroApi.updateOrderItemStatus(token, restaurantId, orderLineId, nextStatus)
         res.onSuccess {
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("Dish marked ${nextStatus.labelEn}")
         }.onFailure { err ->
           handleApiFailure(err, restaurantId = restaurantId, isTenantAction = false)
@@ -1724,7 +1763,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
           idempotencyKey = UUID.randomUUID().toString()
         )
         res.onSuccess { wastagePaise ->
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           val msg = if (wastagePaise > 0L) {
             "Dish cancelled (wastage logged: ${PaiseBillMath.formatInrFromPaise(wastagePaise)})"
           } else {
@@ -1818,7 +1857,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
           idempotencyKey = UUID.randomUUID().toString()
         )
         res.onSuccess {
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("QR order approved & sent to kitchen")
         }.onFailure { err ->
           handleApiFailure(err, restaurantId = restaurantId, isTenantAction = false)
@@ -1843,7 +1882,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
         val epoch = restaurantEpoch
         val res = restroApi.rejectQrOrder(token, restaurantId, qrOrderId)
         res.onSuccess {
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("QR order rejected")
         }.onFailure { err ->
           handleApiFailure(err, restaurantId = restaurantId, isTenantAction = false)
@@ -1876,7 +1915,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
           returnAtLabel = item?.scheduledReturnTime
         )
         res.onSuccess {
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit(if (soldOut) "Marked sold out on Waiter & QR menu" else "Dish restored to live menu")
         }.onFailure { err ->
           handleApiFailure(err, restaurantId = restaurantId, isTenantAction = false)
@@ -1908,7 +1947,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
           returnAtLabel = returnTime
         )
         res.onSuccess {
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("Menu stock & schedule updated")
         }.onFailure { err ->
           handleApiFailure(err, restaurantId = restaurantId, isTenantAction = false)
@@ -1931,7 +1970,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
         val epoch = restaurantEpoch
         val res = restroApi.restoreAllSoldOutMenu(token, restaurantId)
         res.onSuccess {
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("Restored all sold-out dishes to Live")
         }.onFailure { err ->
           handleApiFailure(err, restaurantId = restaurantId, isTenantAction = false)
@@ -1955,7 +1994,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
         val rawId = repo.rawBackendId(mod.id, restaurantId)
         val res = restroApi.updateModifierStock(token, restaurantId, rawId, !mod.isSoldOut)
         res.onSuccess {
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("${mod.nameEn} marked ${if (!mod.isSoldOut) "sold out" else "available"}")
         }.onFailure { err ->
           handleApiFailure(err, restaurantId = restaurantId, isTenantAction = false)
@@ -1981,7 +2020,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
           if (_fullScreenReadyAlert.value?.id == alertId) {
             _fullScreenReadyAlert.value = null
           }
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("Alert acknowledged")
         }.onFailure { err ->
           handleApiFailure(err, restaurantId = restaurantId, isTenantAction = false)
@@ -2007,7 +2046,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
           if (_fullScreenReadyAlert.value?.id == alertId) {
             _fullScreenReadyAlert.value = null
           }
-          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true)
+          refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
           _snackMessages.tryEmit("Alert resolved")
         }.onFailure { err ->
           handleApiFailure(err, restaurantId = restaurantId, isTenantAction = false)
