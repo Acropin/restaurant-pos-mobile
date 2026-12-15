@@ -980,7 +980,8 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
         val res = executeTablesSyncWithBackoff(token, restaurantId, guard)
         outcome = res
 
-        if (!guard.isValid() || uiState.value.activeRestaurant.id != restaurantId) return
+        // The epoch/account/restaurant guard is authoritative; combined UI flows may lag a persisted switch.
+        if (!guard.isValid()) return
 
         res.onSuccess { payload ->
           val syncedAt = currentTimeMillis()
@@ -1069,44 +1070,59 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
     staffName: String,
     revokedRestaurantId: String
   ) {
-    repo.purgeSingleRestaurantCache(revokedRestaurantId)
+    if (_isSignedOut.value || activeAccountGuardScope != accountScope ||
+      activeRestaurantGuardId != revokedRestaurantId) return
+
+    // Invalidate old reads before removing the revoked tenant's data.
+    val expectedEpoch = ++restaurantEpoch
+    val revokedGuard = buildTenantWriteGuard(expectedEpoch, accountScope, revokedRestaurantId)
+    _authUiMeta.value = _authUiMeta.value.copy(isSyncingTables = true, tableSyncError = null)
+    repo.purgeSingleRestaurantCache(revokedRestaurantId, revokedGuard)
+    if (!revokedGuard.isValid()) return
     _lastSyncByRestaurant.update { it - revokedRestaurantId }
     _cartByTable.value = emptyMap()
 
-    val expectedEpoch = ++restaurantEpoch
     val memRes = restroApi.fetchMemberships(sessionToken)
+    if (!revokedGuard.isValid()) return
     memRes.onSuccess { (restaurants, memberships) ->
       val validWaiters = memberships.filter { repo.isAuthorizedWaiterMembership(it) && it.restaurantId != revokedRestaurantId }
       val nextRestId = validWaiters.firstOrNull()?.restaurantId.orEmpty()
       activeRestaurantGuardId = nextRestId
+      val nextGuard = buildTenantWriteGuard(expectedEpoch, accountScope, nextRestId)
       repo.applyMembershipsToCache(
         accountScope = accountScope,
         staffName = staffName,
         restaurants = restaurants,
         memberships = validWaiters,
-        guard = buildTenantWriteGuard(expectedEpoch, accountScope, nextRestId)
+        guard = nextGuard
       )
+      if (!nextGuard.isValid()) return
       _authUiMeta.value = _authUiMeta.value.copy(
-        isSyncingTables = false,
         supportedActionsByRestaurant = restaurants.associate { it.id to it.supportedActions }
       )
       if (nextRestId.isNotBlank()) {
+        // Keep syncing true until the selection is persisted and its fresh read finishes.
         settingsStore.setActiveRestaurantId(nextRestId)
+        if (!nextGuard.isValid()) return
         val nextName = restaurants.firstOrNull { it.id == nextRestId }?.name ?: nextRestId
         _snackMessages.tryEmit("Access to previous restaurant removed — switched to $nextName")
         refreshActiveRestaurantTablesInternal(expectedEpoch, nextRestId, bypassTtl = true)
       } else {
         settingsStore.clearAccountSpecificOnLogout()
+        if (!nextGuard.isValid()) return
         _authUiMeta.value = _authUiMeta.value.copy(
+          isSyncingTables = false,
           tableSyncError = "No active waiter restaurant membership assigned to this account."
         )
       }
     }.onFailure { err ->
+      if (!revokedGuard.isValid()) return@onFailure
       if (err is RestroApiException.Unauthenticated) {
         handleSessionExpiredOrRevoked(err.message ?: "Session expired. Sign in again.")
       } else {
         activeRestaurantGuardId = ""
         settingsStore.clearAccountSpecificOnLogout()
+        if (expectedEpoch != restaurantEpoch || activeAccountGuardScope != accountScope) return@onFailure
         _authUiMeta.value = _authUiMeta.value.copy(
           isSyncingTables = false,
           tableSyncError = "Access revoked for this restaurant."
