@@ -37,6 +37,20 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Generate CI debug keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storetype JKS \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
       - name: Assemble Debug APK, run unit/Robolectric tests, and run Android Lint
         run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - name: Upload test, lint, and debug APK artifacts
