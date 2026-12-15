@@ -61,6 +61,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -479,8 +482,70 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
     initialValue = WaiterUiState(isSignedOut = true)
   )
 
+  private val foreground = MutableStateFlow(true)
+
   init {
     restoreSessionOnStartup()
+    val signals = repo.realtimeSignalPort
+    if (signals is com.example.data.sync.WaiterSignals && restroApi.isConfigured()) viewModelScope.launch {
+      combine(uiState, sessionStore.sessionFlow, foreground) { state, session, visible ->
+        val token = session.sessionToken
+        if (visible && state.isLiveRestroMode && state.hasActiveMembership &&
+          !state.isSignedOut && !token.isNullOrBlank() && state.activeRestaurant.id == activeRestaurantGuardId)
+          Triple(state.activeRestaurant.id, token, session.expiresAtMillis) else null
+      }.distinctUntilChanged().collectLatest { scope ->
+        if (scope == null) return@collectLatest
+        val (id, token, expires) = scope
+        val epoch = restaurantEpoch
+        val expiry = expires.takeIf { it > 0 }?.let { deadline ->
+          launch {
+            delay((deadline - currentTimeMillis()).coerceAtLeast(0))
+            if (epoch == restaurantEpoch && sessionStore.getSessionSnapshot().sessionToken == token)
+              handleSessionExpiredOrRevoked("Session expired. Sign in again.")
+          }
+        }
+        var retry = 2000L
+        var reconnect = false
+        try {
+          signals.events.onSubscription { signals.connect(token, id) }.collect { event ->
+            if (event.restaurantId != id || epoch != restaurantEpoch) return@collect
+            when (event.eventType) {
+              "access:revoked" -> viewModelScope.launch {
+                val snapshot = sessionStore.getSessionSnapshot()
+                if (epoch == restaurantEpoch && snapshot.sessionToken == token) {
+                  handleSingleRestaurantRevocation(token, snapshot.accountScope ?: activeAccountGuardScope,
+                    snapshot.staffName ?: snapshot.staffEmail ?: "Waiter", id)
+                }
+              }
+              "retry" -> {
+                reconnect = true
+                delay(retry)
+                retry = (retry * 2).coerceAtMost(120000L)
+                if (epoch == restaurantEpoch) signals.connect(token, id)
+              }
+              "ws:connected" -> {
+                retry = 2000L
+                if (reconnect) refreshActiveRestaurantTablesInternal(epoch, id, true, true)
+                reconnect = false
+              }
+              else -> {
+                if (event.eventType == "orders:changed") {
+                  val previous = lastStartedSyncGeneration
+                  delay(250)
+                  // A mutation already started a fresh read after this event.
+                  if (lastStartedSyncGeneration > previous && lastCompletedSyncKey == "$epoch:$id" &&
+                    lastCompletedSyncGeneration > previous) return@collect
+                }
+                refreshActiveRestaurantTablesInternal(epoch, id, true, true)
+              }
+            }
+          }
+        } finally {
+          expiry?.cancel()
+          signals.disconnect()
+        }
+      }
+    }
     syncEngine.startConnectivityMonitor(
       isForegroundProvider = { isAppInForeground },
       onRestored = {
@@ -505,6 +570,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
 
   fun onForegroundChanged(isForeground: Boolean) {
     isAppInForeground = isForeground
+    foreground.value = isForeground
     if (!isForeground) {
       foregroundRevalidationJob?.cancel()
       foregroundRevalidationJob = null
@@ -1075,6 +1141,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
 
     // Invalidate old reads before removing the revoked tenant's data.
     val expectedEpoch = ++restaurantEpoch
+    _fullScreenReadyAlert.value = null
     val revokedGuard = buildTenantWriteGuard(expectedEpoch, accountScope, revokedRestaurantId)
     _authUiMeta.value = _authUiMeta.value.copy(isSyncingTables = true, tableSyncError = null)
     repo.purgeSingleRestaurantCache(revokedRestaurantId, revokedGuard)
@@ -1247,6 +1314,8 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
       _snackMessages.tryEmit("You do not have an active waiter membership for that restaurant")
       return
     }
+    if (restaurantId == activeRestaurantGuardId && restaurantId == current.activeRestaurant.id) return
+    _fullScreenReadyAlert.value = null
     val epoch = ++restaurantEpoch
     activeRestaurantGuardId = restaurantId
     restaurantFetchJob?.cancel()
@@ -1668,6 +1737,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
           items = remoteDtos,
           idempotencyKey = stableIdempotencyKey
         )
+        if (epoch != restaurantEpoch || activeRestaurantGuardId != restaurantId) return@launch
         submitRes.onSuccess {
           _cartByTable.update { map -> map - tableId }
           refreshActiveRestaurantTablesInternal(epoch, restaurantId, bypassTtl = true, afterMutation = true)
@@ -1734,7 +1804,7 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun advanceDishStatus(orderLineId: String, nextStatus: DishItemStatus) {
-    if (!uiState.value.supportsLiveAction("SERVE_ORDER_LINE")) {
+    if (nextStatus != DishItemStatus.SERVED || !uiState.value.supportsLiveAction("SERVE_ORDER_LINE")) {
       _snackMessages.tryEmit("Order status updates are unavailable on this backend.")
       return
     }

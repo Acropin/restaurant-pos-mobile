@@ -126,7 +126,11 @@ data class TablesResponse(
   val serviceChargeEnabled: Boolean = false,
   val serviceChargeBps: Int = 0,
   val tables: List<RemoteTableDto>,
-  val supportedActions: Set<String> = emptySet()
+  val supportedActions: Set<String> = emptySet(),
+  val menuVersion: String? = null,
+  val boardOrders: List<RemoteOrderLineDto>? = null,
+  val boardQr: List<RemoteQrOrderDto>? = null,
+  val boardAlerts: List<RemoteAlertDto>? = null,
 )
 
 data class RemoteMenuItemDto(
@@ -587,7 +591,6 @@ class HttpRestroStaffApi(
     }
   }
 
-  // PROPOSED future capability — not available in 2fd987f
   override suspend fun enrollDeviceKey(
     sessionToken: String,
     restaurantId: String,
@@ -725,6 +728,7 @@ class HttpRestroStaffApi(
     val base = ensureConfigured().getOrElse { return@withContext Result.failure(it) }
     val req = Request.Builder()
       .url("$base/api/staff/$restaurantId/tables")
+      .header("X-Restro-Workspace", "1")
       .header("Authorization", "Bearer $sessionToken")
       .get()
       .build()
@@ -732,7 +736,6 @@ class HttpRestroStaffApi(
     executeJson(req) { json -> parseTablesResponse(json, restaurantId) }
   }
 
-  // PROPOSED future capability
   override suspend fun submitTableAction(
     sessionToken: String,
     restaurantId: String,
@@ -758,7 +761,6 @@ class HttpRestroStaffApi(
     }
   }
 
-  // PROPOSED future capability
   override suspend fun fetchMenu(sessionToken: String, restaurantId: String): Result<RemoteMenuResponse> =
     withContext(Dispatchers.IO) {
       val base = ensureConfigured().getOrElse { return@withContext Result.failure(it) }
@@ -769,7 +771,8 @@ class HttpRestroStaffApi(
         .build()
 
       executeJson(req, allowNotImplementedAsUnsupported = true) { json ->
-        val itemsArr = json.optJSONArray("items") ?: JSONArray()
+        if (json.optString("restaurantId",restaurantId) != restaurantId) throw RestroApiException.BadResponse("Restaurant mismatch")
+        val itemsArr = json.optJSONArray("items") ?: throw RestroApiException.BadResponse("Missing items")
         val items = buildList {
           for (i in 0 until itemsArr.length()) {
             val o = itemsArr.optJSONObject(i) ?: continue
@@ -877,33 +880,7 @@ class HttpRestroStaffApi(
         .build()
 
       executeJson(req, allowNotImplementedAsUnsupported = true) { json ->
-        val arr = json.optJSONArray("orders") ?: JSONArray()
-        buildList {
-          for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            add(
-              RemoteOrderLineDto(
-                id = o.optString("id"),
-                tableId = o.optString("tableId"),
-                menuItemId = o.optString("menuItemId"),
-                itemName = o.optString("itemName"),
-                station = parseStation(o.optString("station")),
-                course = parseCourse(o.optString("course")),
-                seatNumber = o.optInt("seatNumber", 1),
-                quantity = o.optInt("quantity", 1),
-                unitPricePaise = o.optLong("unitPricePaise", 0L),
-                gstBps = o.optInt("gstBps", 500),
-                modifiersSummary = o.optString("modifiersSummary"),
-                notes = o.optString("notes"),
-                status = parseDishStatus(o.optString("status")),
-                createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
-                firedAtMillis = if (o.isNull("firedAtMillis") || !o.has("firedAtMillis")) null else o.optLong("firedAtMillis"),
-                readyAtMillis = if (o.isNull("readyAtMillis") || !o.has("readyAtMillis")) null else o.optLong("readyAtMillis"),
-                servedAtMillis = if (o.isNull("servedAtMillis") || !o.has("servedAtMillis")) null else o.optLong("servedAtMillis")
-              )
-            )
-          }
-        }
+        parseOrders(json)
       }
     }
 
@@ -1005,25 +982,7 @@ class HttpRestroStaffApi(
         .build()
 
       executeJson(req, allowNotImplementedAsUnsupported = true) { json ->
-        val arr = json.optJSONArray("qrOrders") ?: JSONArray()
-        buildList {
-          for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            add(
-              RemoteQrOrderDto(
-                id = o.optString("id"),
-                tableId = o.optString("tableId"),
-                guestLabel = o.optString("guestLabel", "Guest"),
-                itemsSummary = o.optString("itemsSummary"),
-                serializedItems = o.optString("itemsJson"),
-                totalAmountPaise = o.optLong("totalAmountPaise", 0L),
-                notes = o.optString("notes"),
-                status = o.optString("status", "PENDING"),
-                receivedAtMillis = o.optLong("receivedAtMillis", System.currentTimeMillis())
-              )
-            )
-          }
-        }
+        parseQrOrders(json)
       }
     }
 
@@ -1071,25 +1030,7 @@ class HttpRestroStaffApi(
         .build()
 
       executeJson(req, allowNotImplementedAsUnsupported = true) { json ->
-        val arr = json.optJSONArray("alerts") ?: JSONArray()
-        buildList {
-          for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            add(
-              RemoteAlertDto(
-                id = o.optString("id"),
-                tableId = o.optString("tableId"),
-                type = parseAlertType(o.optString("type")),
-                message = o.optString("message"),
-                assignedWaiterName = o.optString("assignedWaiterName").takeIf { it.isNotBlank() && it != "null" },
-                escalatedTo = o.optString("escalatedTo").takeIf { it.isNotBlank() && it != "null" },
-                isAcknowledged = o.optBoolean("isAcknowledged", false),
-                isResolved = o.optBoolean("isResolved", false),
-                createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis())
-              )
-            )
-          }
-        }
+        parseAlerts(json)
       }
     }
 
@@ -1230,6 +1171,80 @@ class HttpRestroStaffApi(
       }
     }
 
+  private fun parseQrOrders(json: JSONObject): List<RemoteQrOrderDto> {
+    val arr = json.optJSONArray("qrOrders") ?: throw RestroApiException.BadResponse("Missing qrOrders")
+    return buildList {
+          for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            add(
+              RemoteQrOrderDto(
+                id = o.optString("id"),
+                tableId = o.optString("tableId"),
+                guestLabel = o.optString("guestLabel", "Guest"),
+                itemsSummary = o.optString("itemsSummary"),
+                serializedItems = o.optString("itemsJson"),
+                totalAmountPaise = o.optLong("totalAmountPaise", 0L),
+                notes = o.optString("notes"),
+                status = o.optString("status", "PENDING"),
+                receivedAtMillis = o.optLong("receivedAtMillis", System.currentTimeMillis())
+              )
+            )
+          }
+        }
+  }
+
+  private fun parseOrders(json: JSONObject): List<RemoteOrderLineDto> {
+        val arr = json.optJSONArray("orders") ?: throw RestroApiException.BadResponse("Invalid orders")
+        return buildList {
+          for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            add(
+              RemoteOrderLineDto(
+                id = o.optString("id"),
+                tableId = o.optString("tableId"),
+                menuItemId = o.optString("menuItemId"),
+                itemName = o.optString("itemName"),
+                station = parseStation(o.optString("station")),
+                course = parseCourse(o.optString("course")),
+                seatNumber = o.optInt("seatNumber", 1),
+                quantity = o.optInt("quantity", 1),
+                unitPricePaise = o.optLong("unitPricePaise", 0L),
+                gstBps = o.optInt("gstBps", 500),
+                modifiersSummary = o.optString("modifiersSummary"),
+                notes = o.optString("notes"),
+                status = parseDishStatus(o.optString("status")),
+                createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis()),
+                firedAtMillis = if (o.isNull("firedAtMillis") || !o.has("firedAtMillis")) null else o.optLong("firedAtMillis"),
+                readyAtMillis = if (o.isNull("readyAtMillis") || !o.has("readyAtMillis")) null else o.optLong("readyAtMillis"),
+                servedAtMillis = if (o.isNull("servedAtMillis") || !o.has("servedAtMillis")) null else o.optLong("servedAtMillis")
+              )
+            )
+          }
+        }
+  }
+
+  private fun parseAlerts(json: JSONObject): List<RemoteAlertDto> {
+        val arr = json.optJSONArray("alerts") ?: throw RestroApiException.BadResponse("Invalid alerts")
+        return buildList {
+          for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            add(
+              RemoteAlertDto(
+                id = o.optString("id"),
+                tableId = o.optString("tableId"),
+                type = parseAlertType(o.optString("type")),
+                message = o.optString("message"),
+                assignedWaiterName = o.optString("assignedWaiterName").takeIf { it.isNotBlank() && it != "null" },
+                escalatedTo = o.optString("escalatedTo").takeIf { it.isNotBlank() && it != "null" },
+                isAcknowledged = o.optBoolean("isAcknowledged", false),
+                isResolved = o.optBoolean("isResolved", false),
+                createdAtMillis = o.optLong("createdAtMillis", System.currentTimeMillis())
+              )
+            )
+          }
+        }
+  }
+
   private fun parseTablesResponse(json: JSONObject, fallbackRestaurantId: String): TablesResponse {
     if (!json.has("tables") || json.optJSONArray("tables") == null) {
       throw RestroApiException.BadResponse("Missing 'tables' array in /api/staff/$fallbackRestaurantId/tables response")
@@ -1239,6 +1254,7 @@ class HttpRestroStaffApi(
       ?: json.optString("restaurantId", fallbackRestaurantId).ifBlank { fallbackRestaurantId }
     val restSlug = restObj?.optString("slug")?.trim()?.takeIf { it.isNotEmpty() }
       ?: json.optString("restaurantSlug", restId).ifBlank { restId }
+    if (restId != fallbackRestaurantId || restSlug != fallbackRestaurantId) throw RestroApiException.BadResponse("Restaurant mismatch")
     val restName = restObj?.optString("name")?.trim()?.takeIf { it.isNotEmpty() }
       ?: json.optString("restaurantName", "").trim().ifBlank { humanizeRestaurantSlug(restSlug) }
     val customerOrigin = restObj?.optString("customerWebDomain")?.trim()?.takeIf { it.isNotEmpty() }
@@ -1313,6 +1329,10 @@ class HttpRestroStaffApi(
       serviceChargeEnabled = scEnabled,
       serviceChargeBps = scBps,
       tables = tables,
+      menuVersion = json.optString("menuVersion").takeIf { it.isNotBlank() },
+      boardOrders = if (json.has("orders")) parseOrders(json) else null,
+      boardQr = if (json.has("qrOrders")) parseQrOrders(json) else null,
+      boardAlerts = if (json.has("alerts")) parseAlerts(json) else null,
       supportedActions = parseSupportedActions(
         json.optJSONArray("supportedActions") ?: restObj?.optJSONArray("supportedActions")
       )
@@ -1328,6 +1348,7 @@ class HttpRestroStaffApi(
     return try {
       client.newCall(request).execute().use { response ->
         val rawBody = response.body?.string().orEmpty()
+        if (response.isSuccessful && response.code != 204 && runCatching { JSONObject(rawBody) }.isFailure) return Result.failure(RestroApiException.BadResponse("Invalid JSON response"))
         val json = runCatching { JSONObject(rawBody.ifBlank { "{}" }) }.getOrDefault(JSONObject())
         val serverMsg = json.optString("error").ifBlank { json.optString("message") }
         val serverCode = json.optString("code").ifBlank { "" }.uppercase()

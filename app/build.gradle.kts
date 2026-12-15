@@ -2,7 +2,7 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
-  alias(libs.plugins.secrets)
+
 }
 
 android {
@@ -17,25 +17,12 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    val configuredAppLinkHost = sequenceOf(
-      System.getenv("RESTRO_APP_LINK_HOST"),
-      listOf(".env", ".env.example").firstNotNullOfOrNull { name ->
-        val f = rootProject.file(name)
-        if (!f.exists()) null
-        else f.readLines()
-          .asSequence()
-          .map { it.trim() }
-          .firstOrNull { it.startsWith("RESTRO_APP_LINK_HOST=") }
-          ?.substringAfter("=")
-          ?.trim()
-          ?.removeSurrounding("\"")
-          ?.removeSurrounding("'")
-      }
-    ).firstOrNull { !it.isNullOrBlank() && !it.equals("UNCONFIGURED", ignoreCase = true) }
-      ?.removePrefix("https://")
-      ?.removePrefix("http://")
-      ?.substringBefore("/")
-      ?: "unconfigured.invalid"
+    val configuredAppLinkHost = resolveReleaseConfigValue("RESTRO_APP_LINK_HOST").ifBlank { "unconfigured.invalid" }
+    for (name in listOf("RESTRO_API_BASE_URL","CUSTOMER_WEB_ORIGIN","GOOGLE_WEB_CLIENT_ID","RESTRO_APP_LINK_HOST")) {
+      val value = resolveReleaseConfigValue(name).ifBlank { "UNCONFIGURED" }
+      require(value.none { it == '"' || it == '\\' || it.isWhitespace() }) { "Invalid $name" }
+      buildConfigField("String", name, "\"$value\"")
+    }
     manifestPlaceholders["restroAppLinkHost"] = configuredAppLinkHost
   }
 
@@ -45,7 +32,7 @@ android {
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
       storeFile = file(keystorePath)
       storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
+      keyAlias = System.getenv("KEY_ALIAS")?.ifBlank { "upload" } ?: "upload"
       keyPassword = System.getenv("KEY_PASSWORD")
     }
     create("debugConfig") {
@@ -66,7 +53,7 @@ android {
     }
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      signingConfig = signingConfigs.getByName("debugConfig")
+      if (rootProject.file("debug.keystore").isFile) signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
   compileOptions {
@@ -86,14 +73,6 @@ android {
 
 ksp {
   arg("room.schemaLocation", "$projectDir/schemas")
-}
-
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
-secrets {
-  propertiesFileName = ".env"
-  defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
 // Some unused dependencies are commented out below instead of being removed.
@@ -160,6 +139,7 @@ fun resolveReleaseConfigValue(key: String): String {
 }
 
 tasks.register("validateReleaseConfig") {
+  notCompatibleWithConfigurationCache("Reads current signing environment")
   group = "verification"
   description = "Fails release builds unless production runtime origins, Google client ID, and keystore secrets are supplied."
   doLast {
@@ -167,9 +147,9 @@ tasks.register("validateReleaseConfig") {
     val googleClientId = resolveReleaseConfigValue("GOOGLE_WEB_CLIENT_ID")
     val customerOrigin = resolveReleaseConfigValue("CUSTOMER_WEB_ORIGIN")
     val appLinkHost = resolveReleaseConfigValue("RESTRO_APP_LINK_HOST")
-    val keystorePath = resolveReleaseConfigValue("KEYSTORE_PATH")
-    val storePassword = resolveReleaseConfigValue("STORE_PASSWORD")
-    val keyPassword = resolveReleaseConfigValue("KEY_PASSWORD")
+    val keystorePath = System.getenv("KEYSTORE_PATH").orEmpty()
+    val storePassword = System.getenv("STORE_PASSWORD").orEmpty()
+    val keyPassword = System.getenv("KEY_PASSWORD").orEmpty()
 
     val problems = mutableListOf<String>()
     fun requireConfiguredHttps(name: String, value: String) {

@@ -102,6 +102,7 @@ fun OrderEntryScreen(
   val table = uiState.tables.firstOrNull { it.id == tableId }
   val tableLabel = table?.tableNumberLabel?.ifBlank { table.tableNumber.toString() } ?: ""
   val canManageStock = uiState.canManageStock && uiState.supportsLiveAction("MANAGE_MENU_STOCK")
+  val canHold = uiState.supportsLiveAction("FIRE_COURSE")
   val canSubmitOrder = uiState.supportsLiveAction("SUBMIT_ORDER") && !uiState.isSubmittingAction
 
   var searchQuery by remember { mutableStateOf("") }
@@ -117,7 +118,10 @@ fun OrderEntryScreen(
   var showCartReviewDialog by remember { mutableStateOf(false) }
 
   val modifierPricesByName = remember(uiState.modifiers) {
-    uiState.modifiers.associate { it.nameEn to it.pricePaise }
+    uiState.modifiers.associate {
+      val prefix = if (it.groupName.startsWith("sku:")) it.groupName.removePrefix("sku:") + ":" else ""
+      (prefix + it.nameEn) to it.pricePaise
+    }
   }
   val totalCartPaise = remember(cart, modifierPricesByName) {
     calculateCartTotalPaise(cart, modifierPricesByName)
@@ -292,7 +296,7 @@ fun OrderEntryScreen(
             leadingIcon = { Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(16.dp)) },
             label = { Text(strings.fireNow) }
           )
-          FilterChip(
+          if (canHold) FilterChip(
             selected = holdCourse,
             onClick = { holdCourse = true },
             leadingIcon = { Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp)) },
@@ -473,7 +477,11 @@ fun OrderEntryScreen(
 
     val instrPresets = listOf("Less Spicy", "No Onion", "No Garlic", "Jain", "Extra Crisp", "Less Ice")
     val allergyPresets = listOf("No Peanuts", "No Dairy", "Jain Strict", "Extra Mild")
-    val availableModifiers = remember(uiState.modifiers) { uiState.modifiers.filter { !it.isSoldOut } }
+    val availableModifiers = remember(uiState.modifiers, dish.id) {
+      uiState.modifiers.filter {
+        !it.isSoldOut && (!it.groupName.startsWith("sku:") || it.groupName == "sku:" + dish.id.substringAfter(":"))
+      }
+    }
 
     AlertDialog(
       onDismissRequest = { customizingDish = null },
@@ -505,7 +513,7 @@ fun OrderEntryScreen(
                 Icon(Icons.Rounded.Add, contentDescription = "More")
               }
             }
-            FilterChip(
+            if (canHold) FilterChip(
               selected = itemHold,
               onClick = { itemHold = !itemHold },
               label = { Text(if (itemHold) "HOLD" else "FIRE") }
@@ -682,7 +690,7 @@ fun OrderEntryScreen(
                       modifier = Modifier.minimumInteractiveComponentSize().testTag("inc_cart_qty_$index")
                     ) { Text("+") }
                   }
-                  FilterChip(
+                  if (canHold) FilterChip(
                     selected = item.holdCourse,
                     onClick = { onUpdateCartItem(index, item.copy(holdCourse = !item.holdCourse)) },
                     label = { Text(if (item.holdCourse) "HOLD" else "FIRE", fontSize = 11.sp) },
@@ -773,7 +781,7 @@ fun OrderEntryScreen(
                     seatNumber = selectedSeat,
                     instructions = if (token.contains("less spicy", true)) "Less Spicy" else "",
                     allergyFlags = match.allergens,
-                    holdCourse = token.contains("hold", true)
+                    holdCourse = false
                   )
                 )
               }
@@ -799,7 +807,7 @@ internal fun calculateDraftUnitPaise(
   draft: OrderDraftItem,
   modifierPricesByName: Map<String, Long>
 ): Long {
-  val modifierSum = draft.selectedModifiers.sumOf { modifierPricesByName[it] ?: 0L }
+  val modifierSum = draft.selectedModifiers.sumOf { modifierPricesByName[draft.menuItem.id.substringAfter(":") + ":" + it] ?: modifierPricesByName[it] ?: 0L }
   return draft.menuItem.pricePaise + modifierSum
 }
 

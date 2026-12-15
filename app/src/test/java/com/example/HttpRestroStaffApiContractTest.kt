@@ -28,6 +28,7 @@ class HttpRestroStaffApiContractTest {
     val method: String,
     val path: String,
     val authorization: String?,
+    val workspace: String?,
     val idempotencyKey: String?,
     val body: String
   )
@@ -48,6 +49,7 @@ class HttpRestroStaffApiContractTest {
         method = exchange.requestMethod,
         path = exchange.requestURI.rawPath,
         authorization = exchange.requestHeaders.getFirst("Authorization"),
+        workspace = exchange.requestHeaders.getFirst("X-Restro-Workspace"),
         idempotencyKey = exchange.requestHeaders.getFirst("Idempotency-Key"),
         body = body
       )
@@ -317,5 +319,31 @@ class HttpRestroStaffApiContractTest {
     val forbidden = settleRes.exceptionOrNull() as RestroApiException.Forbidden
     assertEquals("WAITER_SETTLEMENT_FORBIDDEN", forbidden.code)
     assertTrue("No HTTP call may be issued for blocked waiter settlement", recorded.isEmpty())
+  }
+
+  @Test
+  fun sharedFloorBoard_andOrderSubmission_useOneTenant() = runBlocking {
+    nextHandler = { Triple(200, emptyMap(), """
+      {"restaurantId":"green-bowl","menuVersion":"v1","supportedActions":["SUBMIT_ORDER","ALERTS"],
+       "tables":[{"id":"patio","number":"Patio 42","status":"READY"}],
+       "orders":[{"id":"ord_a_0","tableId":"patio","itemName":"Dal","status":"READY"}],
+       "alerts":[{"id":"ord_a","tableId":"patio","message":"Dal","type":"FOOD_READY"}]}
+    """.trimIndent()) }
+    val board = api.fetchAuthorizedTables("session", "green-bowl").getOrThrow()
+    assertEquals("1", recorded.single().workspace)
+    assertEquals("v1", board.menuVersion)
+    assertEquals("Dal", board.boardOrders!!.single().itemName)
+    assertEquals("ord_a", board.boardAlerts!!.single().id)
+    assertEquals(TableStatus.READY_TO_SERVE, board.tables.single().status)
+    assertTrue(api.fetchAuthorizedTables("session", "another").isFailure)
+    nextHandler = { Triple(201, emptyMap(), """{"id":"ord_a"}""") }
+    val line = com.example.data.remote.RemoteOrderDraftDto("sku", 1, 1,
+      com.example.data.model.CourseType.MAIN, "No chilli", listOf("Butter"))
+    api.submitOrder("session","green-bowl","patio",2,false,listOf(line),"stable").getOrThrow()
+    val request = recorded.last()
+    assertEquals("/api/staff/green-bowl/tables/patio/orders", request.path)
+    assertEquals("Bearer session", request.authorization)
+    assertEquals("stable", request.idempotencyKey)
+    assertEquals("sku", JSONObject(request.body).getJSONArray("items").getJSONObject(0).getString("menuItemId"))
   }
 }

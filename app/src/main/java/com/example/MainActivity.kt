@@ -168,6 +168,17 @@ private fun ServeDeskRoot(viewModel: WaiterViewModel) {
     showBatchBottomSheet = false
   }
 
+  // Show only fresh, unacknowledged ready tickets from this restaurant.
+  // Dismissing the overlay must not replay the chime on every refresh.
+  val ready = uiState.unacceptedFoodReadyAlert
+  LaunchedEffect(uiState.activeRestaurant.id, ready?.id, uiState.isTableQrStale) {
+    if (ready == null || uiState.isTableQrStale || !uiState.hasActiveMembership) {
+      viewModel.dismissFullScreenAlert()
+    } else if (ready.id != fullScreenAlert?.id && uiState.supportsLiveAction("ALERTS")) {
+      viewModel.showFullScreenAlert(ready)
+    }
+  }
+
   LaunchedEffect(Unit) {
     viewModel.snackMessages.collect { msg ->
       snackbarHostState.showSnackbar(msg)
@@ -477,7 +488,10 @@ private fun ServeDeskRoot(viewModel: WaiterViewModel) {
         }
       }
 
-      fullScreenAlert?.let { alert ->
+      fullScreenAlert?.takeIf { alert ->
+        uiState.hasActiveMembership && alert.restaurantId == uiState.activeRestaurant.id &&
+          uiState.alerts.any { it.id == alert.id && it.resolvedAtMillis == null && it.acceptedAtMillis == null }
+      }?.let { alert ->
         FullScreenReadyAlertOverlay(
           alert = alert,
           strings = strings,

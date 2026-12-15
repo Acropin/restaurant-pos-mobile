@@ -56,8 +56,7 @@ data class WaiterRealtimeEvent(
 )
 
 /**
- * Clean integration boundary for future Waiter-scoped real-time change notifications
- * (separate from Owner/Kitchen WebSockets). No endpoint is connected until specified by backend.
+ * Waiter notifications carry invalidations only. Every read rechecks membership.
  */
 interface WaiterRealtimeSignalPort {
   val events: Flow<WaiterRealtimeEvent>
@@ -284,6 +283,8 @@ class ServeDeskRepository(
     return res
   }
 
+  private var cachedMenu: Pair<String,String>? = null
+
   suspend fun syncAllAuthorizedRestaurantData(
     sessionToken: String,
     restaurantId: String,
@@ -304,8 +305,10 @@ class ServeDeskRepository(
     val actions = payload.supportedActions
     val tablesById = dao.getTablesForRestaurant(payload.restaurantId).associateBy { it.id }
 
-    if ("MENU" in actions || "MANAGE_MENU_STOCK" in actions || "SUBMIT_ORDER" in actions) {
-      api.fetchMenu(sessionToken, payload.restaurantId).onSuccess { menuPayload ->
+    val version = payload.menuVersion?.let { payload.restaurantId to it }
+    if ((version == null || cachedMenu != version) &&
+      ("MENU" in actions || "MANAGE_MENU_STOCK" in actions || "SUBMIT_ORDER" in actions)) {
+      api.fetchMenu(sessionToken, payload.restaurantId).onFailure { return Result.failure(it) }.onSuccess { menuPayload ->
         val mappedItems = menuPayload.items.map { m ->
           MenuItemEntity(
             id = "${payload.restaurantId}:${m.id}",
@@ -350,12 +353,13 @@ class ServeDeskRepository(
             dao.deleteModifiersForRestaurant(payload.restaurantId)
             dao.upsertModifiers(mappedMods)
           }
+          cachedMenu = version
         }
       }
     }
 
     if ("ORDERS" in actions || "SUBMIT_ORDER" in actions || "FIRE_COURSE" in actions || "SERVE_ORDER_LINE" in actions) {
-      api.fetchOrders(sessionToken, payload.restaurantId).onSuccess { remoteOrders ->
+      (payload.boardOrders?.let { Result.success(it) } ?: api.fetchOrders(sessionToken, payload.restaurantId)).onFailure { return Result.failure(it) }.onSuccess { remoteOrders ->
         val mappedLines = remoteOrders.map { o ->
           val tbl = tablesById[o.tableId]
           OrderLineEntity(
@@ -398,7 +402,7 @@ class ServeDeskRepository(
     }
 
     if ("QR_INBOX" in actions) {
-      api.fetchQrInbox(sessionToken, payload.restaurantId).onSuccess { remoteQr ->
+      (payload.boardQr?.let { Result.success(it) } ?: api.fetchQrInbox(sessionToken, payload.restaurantId)).onFailure { return Result.failure(it) }.onSuccess { remoteQr ->
         val mappedQr = remoteQr.map { q ->
           val tbl = tablesById[q.tableId]
           QrOrderEntity(
@@ -426,7 +430,7 @@ class ServeDeskRepository(
     }
 
     if ("ALERTS" in actions) {
-      api.fetchAlerts(sessionToken, payload.restaurantId).onSuccess { remoteAlerts ->
+      (payload.boardAlerts?.let { Result.success(it) } ?: api.fetchAlerts(sessionToken, payload.restaurantId)).onFailure { return Result.failure(it) }.onSuccess { remoteAlerts ->
         val mappedAlerts = remoteAlerts.map { a ->
           val tbl = tablesById[a.tableId]
           val tblLabel = tbl?.tableNumberLabel ?: a.tableId
@@ -632,6 +636,7 @@ class ServeDeskRepository(
     dao.deleteAllOrderLines()
     dao.deleteAllQrOrders()
     dao.deleteAllAlerts()
+    cachedMenu = null
     dao.deleteAllMenuItems()
     dao.deleteAllModifiers()
     dao.deleteAllCancellationLogs()
@@ -651,6 +656,7 @@ class ServeDeskRepository(
 
   private suspend fun purgeRestaurantDataInTx(restaurantId: String) {
     dao.deleteTablesForRestaurant(restaurantId)
+    cachedMenu = null
     dao.deleteMenuItemsForRestaurant(restaurantId)
     dao.deleteModifiersForRestaurant(restaurantId)
     dao.deleteOrderLinesForRestaurant(restaurantId)

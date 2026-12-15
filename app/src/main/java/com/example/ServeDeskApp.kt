@@ -52,7 +52,7 @@ class ServeDeskApp : Application(), ImageLoaderFactory {
     googleSignInGateway = CredentialManagerGoogleSignInGateway(
       webClientIdProvider = { BuildConfig.GOOGLE_WEB_CLIENT_ID }
     )
-    repository = ServeDeskRepository(database, database.waiterDao(), syncEngine, restroApi)
+    repository = ServeDeskRepository(database, database.waiterDao(), syncEngine, restroApi, com.example.data.sync.WaiterSignals(sharedHttpClient))
   }
 
   override fun newImageLoader(): ImageLoader {

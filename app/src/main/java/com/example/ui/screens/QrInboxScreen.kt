@@ -121,7 +121,7 @@ fun QrInboxScreen(
   val selectedTable = sortedTables.firstOrNull { it.id == selectedTableId }
   val canCheckoutQr = uiState.activeRestaurant.supportsCheckoutApprovalQr &&
     uiState.supportsLiveAction("CHECKOUT_APPROVAL_QR")
-  val canApproveRejectQr = uiState.supportsLiveAction("QR_INBOX") && !uiState.isSubmittingAction
+  val canApproveRejectQr = uiState.supportsLiveAction("APPROVE_QR_ORDER") && !uiState.isSubmittingAction
   val isStaleOrOffline = uiState.isTableQrStale || uiState.syncStatus.isOfflineMode
 
   BoxWithConstraints(
@@ -187,6 +187,7 @@ fun QrInboxScreen(
             items(uiState.qrOrders, key = { it.id }) { qr ->
               QrOrderCard(
                 qr = qr,
+                tableLabel = uiState.tables.firstOrNull { it.id == qr.tableId }?.tableNumberLabel ?: qr.tableNumber.toString(),
                 nowMillis = uiState.nowMillis,
                 canApproveOrReject = canApproveRejectQr,
                 strings = strings,
@@ -244,6 +245,7 @@ fun QrInboxScreen(
           items(uiState.qrOrders, key = { it.id }) { qr ->
             QrOrderCard(
               qr = qr,
+              tableLabel = uiState.tables.firstOrNull { it.id == qr.tableId }?.tableNumberLabel ?: qr.tableNumber.toString(),
               nowMillis = uiState.nowMillis,
               canApproveOrReject = canApproveRejectQr,
               strings = strings,
@@ -712,6 +714,7 @@ private fun EmptyQrOrdersCard() {
 @Composable
 private fun QrOrderCard(
   qr: QrOrderEntity,
+  tableLabel: String,
   nowMillis: Long,
   canApproveOrReject: Boolean,
   strings: UiStrings,
@@ -746,7 +749,7 @@ private fun QrOrderCard(
           modifier = Modifier.weight(1f).padding(end = 6.dp)
         ) {
           Text(
-            text = "Table ${qr.tableNumber}",
+            text = "Table $tableLabel",
             fontSize = 19.sp,
             fontWeight = FontWeight.ExtraBold,
             color = c.inkPrimary,
@@ -786,7 +789,7 @@ private fun QrOrderCard(
       Text(
         text = buildString {
           append(qr.guestLabel)
-          append(" · Joins table bill")
+          if (isPending) append(" · Joins table bill")
           if (qr.estimatedMinutes > 0) append(" · ETA ~${qr.estimatedMinutes}m")
         },
         style = MaterialTheme.typography.labelMedium,
@@ -861,7 +864,7 @@ private fun QrOrderCard(
         Text(
           text = "Status: ${qr.status}",
           style = MaterialTheme.typography.labelLarge,
-          color = if (qr.status == "ACCEPTED") c.statusReadyToServe else c.urgentRed
+          color = if (qr.status == "REJECTED") c.urgentRed else c.statusReadyToServe
         )
       }
     }
