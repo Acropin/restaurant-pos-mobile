@@ -8,7 +8,7 @@ import { createWorkerHandler, derToP1363 } from '../src/worker.mjs';
 import { computeBillTotals, allocateEvenSplit, allocateBySeatSplit } from '../src/paiseMath.mjs';
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.resolve(process.cwd(), 'backend/restro-pwa-waiter/migrations/0001_waiter_pilot.sql'),
+  new URL('../migrations/0001_waiter_pilot.sql', import.meta.url),
   'utf8'
 );
 

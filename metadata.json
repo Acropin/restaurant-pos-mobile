@@ -1,6 +1,0 @@
-{
-  "name": "Acropin Restro Waiter",
-  "description": "Acropin Restro Waiter operations app with Google Sign-In staff verification, invite onboarding, table Menu QR display, and Hold and Fire ordering.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

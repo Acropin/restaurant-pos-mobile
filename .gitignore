@@ -16,3 +16,9 @@
 local.properties
 .env
 debug.keystore
+
+# Local cleanup and generated artifact exclusions
+.audit-tmp/
+*.bak
+*.orig
+public/assets/aistudio/

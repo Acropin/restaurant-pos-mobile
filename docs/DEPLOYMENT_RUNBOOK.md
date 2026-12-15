@@ -1,7 +1,7 @@
 # Acropin Restro Waiter — Pilot Deployment Runbook
 
-## 1. Required Runtime Secrets (AI Studio Secrets Panel / `.env`)
-Configure the following keys in the **Secrets panel in AI Studio** (or `.env` for local CI) — never commit secrets to source control:
+## 1. Required Runtime Secrets (Wrangler Secrets / local `.env`)
+Configure the following keys in `wrangler secret put` (or `.env` for local CI) — never commit secrets to source control:
 
 - `RESTRO_API_BASE_URL` — Base HTTPS URL of the deployed Cloudflare Worker (for example `https://waiter-api.acropin.com`).
 - `CUSTOMER_WEB_ORIGIN` — Public customer menu origin used to resolve `/browse/{restaurant}#t={opaque-token}` QR URLs (for example `https://order.servedesk.app`).
