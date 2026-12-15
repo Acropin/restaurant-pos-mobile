@@ -335,6 +335,90 @@ class RestroWaiterWorkflowTest {
   }
 
   @Test
+  fun qrApprovalDuringStaleInboxReadRequiresNewServerSnapshot() {
+    assertQrMutationRefreshesStaleInbox(approve = true)
+  }
+
+  @Test
+  fun qrRejectionDuringStaleInboxReadRequiresNewServerSnapshot() {
+    assertQrMutationRefreshesStaleInbox(approve = false)
+  }
+
+  @Test
+  fun overlappingQrMutationsShareOneFreshReadAfterStaleSnapshot() {
+    val vm = createVm()
+    fakeGoogle.nextOutcome = GoogleSignInOutcome.Success("gid_qr_overlap", "waiter@acropin.com", "Aarav Restro")
+    vm.signInWithGoogle(app)
+    awaitState(vm) { state ->
+      !state.isSignedOut && state.activeRestaurant.id == "rest_alpha" &&
+        !state.isSyncingTables && state.qrOrders.count { it.status == "PENDING" } == 2
+    }
+    val initialInboxCalls = fakeApi.qrInboxCalls
+    val staleGate = QrInboxReadGate()
+    val freshGate = QrInboxReadGate()
+    fakeApi.nextQrInboxReadGate = staleGate
+    vm.refreshActiveRestaurantTables()
+    try {
+      awaitState(vm) { staleGate.captured.isCompleted }
+      vm.acceptQrOrder("qr_1", "No onion")
+      vm.rejectQrOrder("qr_2")
+      awaitState(vm) { fakeApi.qrApprovalCalls == 1 && fakeApi.qrRejectionCalls == 1 }
+      pumpMain(150L)
+      assertEquals(initialInboxCalls + 1, fakeApi.qrInboxCalls)
+      fakeApi.nextQrInboxReadGate = freshGate
+      staleGate.release.complete(Unit)
+      awaitState(vm) { freshGate.captured.isCompleted }
+      pumpMain(100L)
+      assertEquals(initialInboxCalls + 2, fakeApi.qrInboxCalls)
+    } finally {
+      staleGate.release.complete(Unit)
+      freshGate.release.complete(Unit)
+    }
+    awaitState(vm) { state ->
+      !state.isSyncingTables && !state.isSubmittingAction &&
+        state.qrOrders.any { it.id == "qr_1" && it.status == "ACCEPTED" } &&
+        state.qrOrders.any { it.id == "qr_2" && it.status == "REJECTED" }
+    }
+    assertEquals(initialInboxCalls + 2, fakeApi.qrInboxCalls)
+    assertEquals(1, fakeApi.qrApprovalCalls)
+    assertEquals(1, fakeApi.qrRejectionCalls)
+  }
+
+  private fun assertQrMutationRefreshesStaleInbox(approve: Boolean) {
+    val vm = createVm()
+    fakeGoogle.nextOutcome = GoogleSignInOutcome.Success("gid_qr_race", "waiter@acropin.com", "Aarav Restro")
+    vm.signInWithGoogle(app)
+    awaitState(vm) { state ->
+      !state.isSignedOut && state.activeRestaurant.id == "rest_alpha" &&
+        !state.isSyncingTables && state.qrOrders.any { it.id == "qr_1" && it.status == "PENDING" }
+    }
+    val initialInboxCalls = fakeApi.qrInboxCalls
+    val gate = QrInboxReadGate()
+    fakeApi.nextQrInboxReadGate = gate
+    vm.refreshActiveRestaurantTables()
+    try {
+      awaitState(vm) { gate.captured.isCompleted }
+      if (approve) vm.acceptQrOrder("qr_1", "No onion") else vm.rejectQrOrder("qr_1")
+      awaitState(vm) {
+        if (approve) fakeApi.qrApprovalCalls == 1 else fakeApi.qrRejectionCalls == 1
+      }
+      pumpMain(150L)
+      assertEquals(initialInboxCalls + 1, fakeApi.qrInboxCalls)
+      assertEquals("PENDING", vm.uiState.value.qrOrders.first { it.id == "qr_1" }.status)
+    } finally {
+      gate.release.complete(Unit)
+    }
+    val expectedStatus = if (approve) "ACCEPTED" else "REJECTED"
+    awaitState(vm) { state ->
+      !state.isSyncingTables && !state.isSubmittingAction &&
+        state.qrOrders.any { it.id == "qr_1" && it.status == expectedStatus }
+    }
+    assertEquals("Exactly one additional read after the stale snapshot", initialInboxCalls + 2, fakeApi.qrInboxCalls)
+    assertEquals(if (approve) 1 else 0, fakeApi.qrApprovalCalls)
+    assertEquals(if (approve) 0 else 1, fakeApi.qrRejectionCalls)
+  }
+
+  @Test
   fun endToEndWaiterLiveWorkflow_seatOrderFireServeCancelQrAlertsMenuQuoteAndBlocksSettlement() {
     val vm = createVm()
     fakeGoogle.nextOutcome = GoogleSignInOutcome.Success("gid_ops", "waiter@acropin.com", "Aarav Restro")
@@ -654,7 +738,16 @@ class RestroWaiterWorkflowTest {
     }
   }
 
+  private class QrInboxReadGate {
+    val captured = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+  }
+
   private class FakeRestroStaffApi : RestroStaffApi {
+    var nextQrInboxReadGate: QrInboxReadGate? = null
+    var qrApprovalCalls = 0
+    var qrRejectionCalls = 0
+    var qrInboxCalls = 0
     var nextInviteError: RestroApiException? = null
     var nextTablesError: RestroApiException? = null
     var nextSubmitOrderError: RestroApiException? = null
@@ -914,16 +1007,25 @@ class RestroWaiterWorkflowTest {
 
     override suspend fun fetchQrInbox(sessionToken: String, restaurantId: String): Result<List<RemoteQrOrderDto>> {
       unsupportedEndpointCalls++
-      return Result.success(alphaQr.toList())
+      qrInboxCalls++
+      val snapshot = alphaQr.toList()
+      nextQrInboxReadGate?.let { gate ->
+        nextQrInboxReadGate = null
+        gate.captured.complete(Unit)
+        gate.release.await()
+      }
+      return Result.success(snapshot)
     }
 
     override suspend fun approveQrOrder(sessionToken: String, restaurantId: String, qrOrderId: String, editedNotes: String?, idempotencyKey: String): Result<Unit> {
+      qrApprovalCalls++
       val idx = alphaQr.indexOfFirst { it.id == qrOrderId }
       if (idx >= 0) alphaQr[idx] = alphaQr[idx].copy(status = "ACCEPTED")
       return Result.success(Unit)
     }
 
     override suspend fun rejectQrOrder(sessionToken: String, restaurantId: String, qrOrderId: String): Result<Unit> {
+      qrRejectionCalls++
       val idx = alphaQr.indexOfFirst { it.id == qrOrderId }
       if (idx >= 0) alphaQr[idx] = alphaQr[idx].copy(status = "REJECTED")
       return Result.success(Unit)
