@@ -1,0 +1,17 @@
+# PROTOTYPE / NON-PRODUCTION WORKER CONFIGURATION FOR LOCAL CONTRACT TESTS.
+# Replace UNCONFIGURED variables and database_id only when deploying a dedicated test sandbox.
+name = "restro-pwa-waiter"
+main = "src/worker.mjs"
+compatibility_date = "2025-11-01"
+
+[vars]
+CUSTOMER_WEB_ORIGIN = "UNCONFIGURED"
+INVITE_APP_LINK_HOST = "UNCONFIGURED"
+GOOGLE_CLIENT_ID = "UNCONFIGURED"
+APP_LINKS_SHA256 = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "restro-waiter-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"

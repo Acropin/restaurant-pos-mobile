@@ -1,0 +1,1582 @@
+Act as a Principal Android Engineer, Senior Kotlin Engineer, Mobile
+Security Engineer, Backend Integration Architect and Performance
+Optimization Engineer.
+
+You have already completed the Phase 1 technical audit of the
+Acropin Restro Waiter Android application.
+
+Your previous audit identified 30 findings, including 4 critical,
+11 high-priority, 10 medium-priority and 5 low-priority findings.
+
+You must now perform PHASE 2 — IMPLEMENTATION, BUG FIXING,
+OPTIMIZATION AND PRODUCTION PREPARATION.
+
+This is an implementation task.
+
+Make actual source code changes, implement the corrections, run
+tests, verify the results and provide a complete engineering handoff.
+
+Do not stop after writing recommendations.
+
+============================================================
+1. PROJECT ARCHITECTURE DECISION
+============================================================
+
+Acropin Restro uses a shared multi-tenant backend.
+
+The production ecosystem consists of independent applications.
+
+- Acropin Restro Owner APK
+- Acropin Restro Waiter APK
+- Acropin Restro Kitchen APK
+- Acropin Customer QR Menu PWA
+- Acropin Food Image Library
+- Shared Cloudflare Restro backend
+
+The authoritative backend is maintained separately in:
+
+Repository: Acropin/restro-pwa
+Branch: staff-onboarding-foundation
+Base commit: 2fd987f
+Additional local integration changes exist.
+
+The backend uses Cloudflare Workers, D1, R2 and Durable Objects.
+
+Your local directory:
+
+backend/restro-pwa-waiter/
+
+contains a prototype backend that has diverged from the shared
+backend contract.
+
+DO NOT treat this prototype as the production source of truth.
+
+Do not deploy it.
+Do not create another production database.
+Do not create a separate restaurant authentication system.
+Do not introduce another independent order-management backend.
+
+Preserve the prototype source for reference and migration purposes.
+Clearly identify it as a non-production prototype.
+
+Ensure the Android release cannot accidentally connect to it.
+
+If operational API functionality is missing from the shared
+backend, prepare an exact integration handoff for the backend
+engineering team.
+
+Do not fabricate successful API responses.
+
+============================================================
+2. STRICT IMPLEMENTATION RULES
+============================================================
+
+- Preserve the existing UI and UX design direction.
+- Preserve Material 3 components.
+- Preserve existing phone and tablet adaptive layouts.
+- Preserve Dark Theme.
+- Preserve Hindi and English localization.
+- Preserve existing working navigation and BackHandler behavior.
+- Preserve existing legitimate restaurant workflows.
+- Preserve customer menu QR compatibility.
+- Preserve the independent ZXing QR verification tests.
+- Preserve existing integer-paise billing calculations that are correct.
+
+Do not rebuild the application from scratch.
+
+Do not introduce unnecessary screens or visual redesigns.
+
+Do not create demo restaurants, demo orders or fake customers.
+
+Do not restore Demo Sandbox.
+
+Keep fake implementations strictly inside test source sets.
+
+Do not silently grant permissions.
+
+Do not silently mark payments or orders successful.
+
+Do not expose credentials in source code, logs or final reports.
+
+Do not generate a replacement production signing identity.
+
+Do not deploy, publish, push or create a GitHub Release.
+
+Do not modify external repositories.
+
+Do not require the user to configure infrastructure during this
+implementation phase.
+
+Complete everything that can legitimately be completed within
+the Waiter APK repository.
+
+Where external dependencies are missing, implement safe UI and
+repository behavior and report the exact dependency.
+
+============================================================
+3. FIX ALL PHASE 1 AUDIT FINDINGS
+============================================================
+
+Use your previous complete audit report as the implementation
+checklist.
+
+Every finding from F-001 through F-030 must be addressed.
+
+Maintain a final tracking table containing:
+
+Finding ID
+Original severity
+Root cause
+Files changed
+Implementation completed
+Tests added
+Verification result
+Remaining external dependency
+Final status
+
+Use the following final statuses.
+
+FIXED AND TESTED
+FIXED BUT DEVICE VERIFICATION REQUIRED
+SAFELY BLOCKED BY MISSING BACKEND
+EXTERNAL CONFIGURATION REQUIRED
+PRODUCT DECISION REQUIRED
+NOT FIXED
+
+Never mark a missing server capability as fully fixed because
+the Android application hides its button.
+
+============================================================
+4. FIX THE REAL BACKEND API CONTRACT
+============================================================
+
+Prioritize these files.
+
+RestroStaffApi.kt
+ServeDeskRepository.kt
+WaiterViewModel.kt
+StaffSessionStore.kt
+GoogleSignInHelper.kt
+InviteLinkParser.kt
+Entities.kt
+ServeDeskDatabase.kt
+MainActivity.kt
+
+The following API contract has been independently verified against
+the shared Restro backend working tree.
+
+Implement it exactly.
+
+------------------------------
+4.1 GOOGLE STAFF SIGN-IN
+------------------------------
+
+POST /api/staff/session
+
+Request body:
+
+{
+  "idToken": "<Google ID token>"
+}
+
+This endpoint uses strict request validation.
+
+Send ONLY idToken.
+
+Remove extra request fields including:
+
+googleIdToken
+roleHint
+deviceKeyId
+publicKeyBase64
+restaurantId
+staffId
+
+The shared backend rejects unexpected request fields with HTTP 400.
+
+Expected successful response:
+
+{
+  "token": "<64-character lowercase hexadecimal bearer token>",
+  "expiresAt": 1790000000000,
+  "memberships": [
+    {
+      "restaurant": "delhi-spice",
+      "role": "waiter"
+    }
+  ]
+}
+
+Fix the following problems.
+
+- Parse token.
+- Parse expiresAt as epoch milliseconds.
+- Remove the incorrect expiresAtMillis assumption.
+- Remove the arbitrary 8-hour fallback.
+- Respect the server-provided expiration.
+- Current server session lifetime is 12 hours.
+- Do not require staff.id.
+- Do not require restaurants[].
+- Do not require restaurantId.
+- Do not require device registration during login.
+- Accept an empty memberships array as a valid signed-in state.
+- Do not grant restaurant access when memberships are empty.
+
+Use an appropriate account-scoped local identity for persistence.
+
+The backend currently does not return staff.id.
+
+Do not invent a server identity or grant access based on a
+locally generated identifier.
+
+If a local session namespace is required, use a secure opaque
+local namespace and clear or safely reconcile protected data
+when account identity cannot be established.
+
+------------------------------
+4.2 ACCEPT PRIVATE INVITATION
+------------------------------
+
+POST /api/staff/invites/accept
+
+Authorization: Bearer <staff-session-token>
+
+Request body:
+
+{
+  "token": "<64-character lowercase hexadecimal invite token>",
+  "role": "waiter"
+}
+
+Send exactly these two fields.
+
+Remove inviteToken and all unsupported fields.
+
+Expected successful response:
+
+{
+  "membership": {
+    "restaurant": "delhi-spice",
+    "role": "waiter"
+  }
+}
+
+Do not require a separate restaurant object.
+
+Do not require restaurant.name, restaurant.id or customerWebDomain.
+
+Use membership.restaurant as the authoritative restaurant slug.
+
+The server determines the restaurant and staff access.
+
+Current invitation lifetime is 24 hours.
+
+The backend supports an idempotent retry for the same authenticated
+recipient while the accepted membership remains active.
+
+Implement safe handling of interrupted invitation acceptance.
+
+------------------------------
+4.3 ACTIVE MEMBERSHIPS
+------------------------------
+
+GET /api/staff/memberships
+
+Authorization: Bearer <staff-session-token>
+
+Response:
+
+{
+  "memberships": [
+    {
+      "restaurant": "delhi-spice",
+      "role": "waiter"
+    },
+    {
+      "restaurant": "mumbai-kitchen",
+      "role": "waiter"
+    }
+  ]
+}
+
+Implement the following.
+
+- Parse restaurant as a string.
+- Parse role strictly.
+- Accept only explicitly authorized waiter memberships.
+- Never convert kitchen, owner, cashier, admin or unknown roles
+  into waiter.
+- Filter inactive or unauthorized memberships.
+- Handle empty memberships.
+- Support multiple restaurant memberships.
+- Preserve the selected restaurant only if still authorized.
+- Remove locally cached unauthorized venues.
+- Avoid an unnecessary memberships request immediately after
+  receiving a complete valid sign-in response.
+
+------------------------------
+4.4 RESTAURANT TABLES
+------------------------------
+
+GET /api/staff/{restaurant}/tables
+
+Authorization: Bearer <staff-session-token>
+
+Response:
+
+{
+  "tables": [
+    {
+      "id": "tbl_01",
+      "number": "10",
+      "qrPath": "/browse/delhi-spice#t=opaque-table-token"
+    }
+  ],
+  "checkoutApprovalEnabled": false
+}
+
+Implement the following.
+
+- Parse id as String.
+- Parse number as String.
+- Preserve leading zeros.
+- Preserve alphanumeric table numbers.
+- Never generate table numbers from list indexes.
+- Never use array position as table identity.
+- Never assume table numbers are sequential.
+- Preserve the exact server-issued qrPath.
+- Reconcile removed tables.
+- Reconcile rotated QR paths.
+- Default checkoutApprovalEnabled to false when absent.
+- Default optional operational capabilities to disabled.
+- Never fabricate guest counts, occupancy, prices or bill totals.
+
+The current endpoint returns all active restaurant tables available
+to the waiter membership.
+
+The response does not currently include complete occupancy,
+order, capacity, section or billing information.
+
+Display only information that is actually available.
+
+Do not label tables available or occupied without authoritative data.
+
+------------------------------
+4.5 HTTP ERROR HANDLING
+------------------------------
+
+The shared backend may return:
+
+{
+  "error": "Human-readable error"
+}
+
+An optional code field may be present.
+
+Do not require a machine-readable code for all errors.
+
+Implement endpoint-specific error handling.
+
+400 — Invalid request or malformed invitation.
+
+401 — Expired or invalid staff session. Clear protected session
+data and require reauthentication. Preserve a valid pending invite
+when appropriate.
+
+403 on invitation acceptance — Provide neutral recovery choices
+such as Switch Account or Get a New Invite.
+
+403 on restaurant tables — Immediately block that restaurant,
+clear its protected data and reconcile active memberships.
+
+403 on an individual restricted action — Explain insufficient
+permission without automatically signing out the entire account.
+
+404 — Correct resource-not-found handling.
+
+409 — Conflict handling and safe reconciliation.
+
+429 — Respect Retry-After when provided and use bounded backoff.
+
+500/503 — Temporary server error with safe retry behavior.
+
+Network timeout — Never assume that a mutation succeeded or failed
+solely because the client timed out.
+
+Never use fragile substring matching such as contains("FORBIDDEN")
+to decide that all restaurant memberships must be deleted.
+
+============================================================
+5. COMPLETE GOOGLE SIGN-IN AND ONBOARDING
+============================================================
+
+Fix the entire onboarding workflow.
+
+Cold Start
+→ Check valid stored session
+→ Accept or restore pending invitation
+→ Google Credential Manager sign-in when necessary
+→ POST /api/staff/session
+→ POST /api/staff/invites/accept when required
+→ Resolve active waiter memberships
+→ Select authorized restaurant
+→ GET restaurant tables
+→ Enter the waiter dashboard
+
+Support the existing invitation format.
+
+https://<RESTRO_APP_LINK_HOST>/staff/join/waiter#<token>
+
+Ensure the following.
+
+- HTTPS only.
+- Exact configured host.
+- Exact waiter path.
+- Strict 64-character lowercase hexadecimal token validation.
+- Reject Kitchen invitation links.
+- Reject unexpected schemes and untrusted hosts.
+- Preserve the invitation through legitimate account switching.
+- Handle Google sign-in cancellation.
+- Handle process recreation.
+- Handle repeated invitation taps.
+- Prevent concurrent acceptance attempts.
+- Preserve the existing paste-link fallback.
+- Clear pending invitation secrets after successful acceptance.
+- Provide helpful recovery messaging for invalid invitations.
+
+For WhatsApp first installation, provide clear instructions to
+reopen the original invitation after installing the APK.
+
+Do not promise automatic deferred deep linking.
+
+Do not add Play Install Referrer merely to support direct APK
+sideloading.
+
+Do not introduce Firebase Authentication.
+
+Credential Manager and the shared Restro backend are the current
+authentication architecture.
+
+============================================================
+6. FIX MULTI-TENANT DATA ISOLATION
+============================================================
+
+Treat restaurant data isolation as a critical requirement.
+
+Fix F-004, F-015, F-016, F-018 and F-025.
+
+Implement the following.
+
+- Scope all protected data to the authenticated account and
+  restaurant.
+- Review primary keys for collisions across restaurants.
+- Use tenant-scoped identifiers or composite keys where required.
+- Reconcile membership changes on every successful reconciliation.
+- Purge rows belonging to removed restaurants.
+- Remove unauthorized cached QR paths.
+- Remove unauthorized menu and order data.
+- Remove unauthorized bills and alerts.
+- Clear account-specific preferences on logout.
+- Clear activeRestaurantId when no longer authorized.
+- Cancel outstanding requests on account or restaurant changes.
+- Stop associated background work.
+- Dismiss stale dialogs.
+- Remove stale notifications.
+- Reset navigation when access is revoked.
+
+The existing restaurantEpoch protection is insufficient if Room
+writes already occur before the epoch check.
+
+Check account identity, restaurant identity and generation before
+committing database transactions.
+
+Serialize tenant transitions with protected database writes so that
+a late response cannot overwrite data after a tenant switch.
+
+Do not swallow CancellationException.
+
+Test this sequence.
+
+Waiter has Restaurant A and Restaurant B.
+A slow Restaurant A request starts.
+Waiter switches to Restaurant B.
+Restaurant A response arrives late.
+
+Verify both the UI and the actual SQLite database state.
+
+Also test the same Google account losing Restaurant B membership
+while retaining Restaurant A.
+
+The application must remove Restaurant B records while keeping
+legitimate Restaurant A data.
+
+Gate the entire operational navigation structure behind an active
+waiter membership.
+
+Tables, QR Inbox, Menu, Alerts, Reports and every operational
+destination must respect this guard.
+
+============================================================
+7. SECURE SESSION AND INVITATION STORAGE
+============================================================
+
+Fix F-007.
+
+The current StaffSessionStore uses plaintext Preferences DataStore.
+
+Protect the following sensitive values.
+
+- Staff bearer token.
+- Pending invitation token.
+- Pending invitation URL.
+- Other sensitive session values.
+
+Use Android Keystore-backed authenticated encryption with secure
+random nonces and appropriate key management.
+
+Do not implement custom cryptographic algorithms.
+
+Implement safe migration of existing plaintext session records.
+
+Remove plaintext values after successful migration.
+
+Handle key invalidation or decryption failure safely by clearing
+unusable protected state and requiring reauthentication.
+
+Never store credentials in logs, analytics, crash reports or
+public files.
+
+Keep application backup protection.
+
+Disable production cleartext network traffic.
+
+Keep localhost exceptions strictly limited to appropriate
+development configurations if required.
+
+============================================================
+8. ELIMINATE EXCESSIVE POLLING AND SERVER COST
+============================================================
+
+Fix F-008 and F-021.
+
+The previous audit identified the following behavior.
+
+- Six HTTP GET requests every 15 seconds.
+- Six additional GET requests after operational mutations.
+- Always-on foreground service.
+- Continued polling in background.
+- Global 1-second UI state updates.
+- Repeated Room delete-and-upsert transactions.
+
+REMOVE THIS ARCHITECTURE.
+
+Implement an efficient lifecycle-aware synchronization strategy.
+
+------------------------------
+8.1 CURRENT BACKEND COMPATIBILITY
+------------------------------
+
+The current backend supports the four waiter endpoints already
+specified.
+
+Until additional capabilities are implemented, do not send requests
+to unsupported endpoints.
+
+Do not probe all 20 missing endpoints on application startup.
+
+Do not repeatedly issue requests that return 404 or 405.
+
+Do not load menu, orders, QR inbox, alerts or reports when those
+features are unavailable.
+
+------------------------------
+8.2 REQUEST OPTIMIZATION
+------------------------------
+
+Implement the following.
+
+- One shared OkHttpClient.
+- Deduplicate identical in-flight requests.
+- Reuse existing valid response data.
+- Use a single source of truth for synchronization.
+- Prevent duplicate collectors from triggering duplicate requests.
+- Avoid requests caused solely by Compose recomposition.
+- Avoid duplicate requests during screen rotation.
+- Avoid full workspace synchronization after every action.
+- Refresh only the affected data.
+- Debounce connectivity recovery.
+- Cancel obsolete requests.
+- Use bounded exponential backoff with jitter for transient failures.
+- Prevent infinite retry loops.
+
+The following is the intended request behavior.
+
+Fresh sign-in:
+One staff session request.
+
+New invitation:
+One staff session request when required.
+One invitation acceptance request.
+One tables request after the restaurant is authorized.
+
+Restaurant selection:
+One tables request when necessary.
+
+Opening the same valid cached table QR:
+Zero additional requests while the authorization and QR snapshot
+remain sufficiently fresh.
+
+Screen rotation:
+Zero duplicate requests.
+
+Background:
+Zero continuous polling requests.
+
+Logout:
+Zero active operational requests.
+
+Use foreground-only, bounded revalidation for active restaurant
+access and QR freshness.
+
+Use a configurable two-minute fallback as an initial upper-bound
+freshness target for an actively viewed workspace if revalidation
+is needed, without repeatedly fetching unrelated resources.
+
+Do not keep polling when no operational screen is active.
+
+When the device is offline, clearly identify stale data.
+
+Do not continue presenting a cached QR as confirmed indefinitely
+when membership or QR freshness cannot be revalidated.
+
+Document the exact freshness policy and revocation exposure window.
+
+------------------------------
+8.3 FUTURE REALTIME ARCHITECTURE
+------------------------------
+
+The Owner APK and Kitchen APK use scoped change notifications.
+
+The actual Waiter WebSocket protocol has not yet been provided.
+
+Prepare a clean integration boundary for future waiter-specific
+change notifications.
+
+Do not connect a waiter to Owner or Kitchen WebSocket feeds.
+
+Do not invent a production WebSocket endpoint.
+
+Do not add Firebase Cloud Messaging unless it is independently
+required and approved.
+
+------------------------------
+8.4 FOREGROUND SERVICE
+------------------------------
+
+Inspect ServeDeskAlertService, BootCompletedReceiver,
+backgroundAlwaysOn and LocalHubSyncEngine.
+
+Remove unnecessary always-on polling behavior.
+
+Remove unnecessary boot-start capability and foreground service
+permissions when no longer required.
+
+Do not simulate live alerts when the backend cannot deliver them.
+
+------------------------------
+8.5 UI PERFORMANCE
+------------------------------
+
+- Remove global unnecessary 1-second StateFlow emissions.
+- Isolate countdown timers to visible components.
+- Cache QR rendering for unchanged payloads.
+- Avoid recreating QR matrices on unrelated recomposition.
+- Preserve the QR quiet zone and decoding accuracy.
+- Avoid unnecessary database replacements.
+- Use stable Compose item keys.
+- Avoid main-thread database operations.
+- Optimize for Android devices with 2 GB to 4 GB RAM.
+
+Prove request reductions using deterministic request-count tests.
+
+Provide before-and-after calculations for 3 waiter devices working
+10 hours per restaurant per day.
+
+Calculate estimated waiter-only request consumption for:
+
+1 restaurant
+10 restaurants
+100 restaurants
+300 restaurants
+500 restaurants
+1,000 restaurants
+
+Separate measured test observations from estimated production usage.
+
+Do not claim that the entire platform fits the free tier without
+including the Owner, Kitchen and Customer PWA workload.
+
+============================================================
+9. FIX TABLE QR GENERATION AND DELIVERY
+============================================================
+
+Fix F-005 and related QR problems.
+
+Preserve the existing pure-Kotlin QrCodeEncoder if it passes all
+independent decoding tests.
+
+Build customer menu QR URLs using the configured CUSTOMER_WEB_ORIGIN
+and the validated server-issued qrPath.
+
+Example:
+
+https://<customer-origin>/browse/delhi-spice#t=<opaque-token>
+
+Requirements:
+
+- Validate that the route belongs to the selected restaurant.
+- Preserve the token exactly.
+- Preserve URL fragment encoding.
+- Reject external origins.
+- Reject unexpected paths.
+- Reject malformed or missing table tokens.
+- Do not fabricate QRs from table numbers.
+- Do not generate local table security tokens.
+- Do not allow waiter token rotation.
+- Do not expose owner-only functions.
+- Refresh server-issued table information when required.
+- Remove stale QRs after rotation, deletion or revocation.
+- Avoid unnecessary API calls when opening a fresh QR.
+- Preserve accessible copy and display controls where appropriate.
+
+Test the following table numbers.
+
+1
+10
+01
+A-12
+Garden-5
+
+Verify that the decoded QR targets the correct restaurant and table.
+
+============================================================
+10. CHECKOUT APPROVAL QR SECURITY
+============================================================
+
+Fix F-014.
+
+The shared backend currently returns:
+
+checkoutApprovalEnabled: false
+
+This is intentional.
+
+Do not enable checkout approval in production.
+
+Do not call /api/staff/device-keys during ordinary login.
+
+Do not generate or display an approval proof when the feature is
+disabled.
+
+Preserve the existing ApprovalCrypto implementation and relevant
+tests for future integration.
+
+Resolve inconsistent Android Keystore alias construction in the
+dormant implementation.
+
+Use a single deterministic enrollment identity design that can
+be safely activated after the backend provides the required
+verified device enrollment and identity contract.
+
+Do not invent a server-issued staff ID.
+
+Keep customer menu QR and checkout approval QR separate.
+
+An approval proof must never mean that a payment has been received.
+
+============================================================
+11. FIX ORDER MANAGEMENT AND CART LOGIC
+============================================================
+
+Fix F-010, F-011 and F-022.
+
+Preserve OrderEntryScreen and improve the existing workflow.
+
+Implement the following Android-side behavior.
+
+- Cart review before submission.
+- Edit existing cart items.
+- Remove cart items.
+- Change quantity.
+- Edit selected modifiers.
+- Edit notes.
+- Validate invalid quantities.
+- Correct modifier price calculation.
+- Preserve variant pricing.
+- Prevent negative amounts.
+- Calculate totals using integer paise.
+- Prevent accidental duplicate submissions.
+- Protect drafts during configuration changes.
+- Handle failed submission without losing the cart.
+- Provide clear pending and failed states.
+
+Do not submit held and fired items through two independent
+unprotected requests.
+
+Prepare one atomic submission data model with per-item hold state.
+
+Use stable draft identity and idempotency keys for the same
+logical submission across retries.
+
+Prevent rapid double taps using a synchronous action guard before
+launching asynchronous work.
+
+Do not automatically resend an uncertain mutation without a
+confirmed server idempotency contract.
+
+The current shared backend does not provide the complete waiter
+order-submission endpoint.
+
+Keep submission disabled until the real backend contract is
+available.
+
+Preserve completed Android-side functionality without fabricating
+successful orders.
+
+Never implement restaurant orders through unauthorized Owner,
+Kitchen or customer account credentials.
+
+============================================================
+12. FIX BILLING AND PAYMENT AUTHORIZATION
+============================================================
+
+Fix F-001, F-009, F-019, F-020 and F-022.
+
+This is a critical financial requirement.
+
+The ordinary waiter role is NOT authorized to settle payments
+under the current shared backend policy.
+
+Remove waiter access to:
+
+- Mark CASH as paid.
+- Mark UPI as verified.
+- Mark CARD as paid.
+- Unauthorized bill settlement.
+- Unauthorized cash collection.
+- Owner PIN administration.
+- Direct payment state modification.
+
+Enforce restrictions in the UI, ViewModel and repository.
+
+Do not embed owner or cashier credentials.
+
+Do not ask the waiter to enter an owner credential as a workaround.
+
+The shared backend currently allows cash collection through an
+authorized Owner or Cashier credential with a server-verified PIN.
+
+The Waiter APK must not bypass this restriction.
+
+If the local prototype Worker is retained, ensure its waiter role
+also rejects unauthorized settlement, and update its regression
+tests accordingly.
+
+Do not change the external shared backend.
+
+Fix the premature MARK_BILL_PENDING behavior.
+
+Opening Bill & Split must not mutate table state.
+
+Opening and cancelling a dialog must leave the previous table
+state unchanged.
+
+Prevent premature table clearing.
+
+Preserve correct billing preview functionality where sufficient
+authorized data exists.
+
+Fix the service-charge and tip summary expression.
+
+Replace financial Double-based tip parsing with exact decimal
+string-to-paise conversion.
+
+Use Long paise for financial calculations.
+
+Test values including:
+
+0.01
+19.99
+99.50
+100.00
+9999.99
+
+Preserve correct split-bill remainder distribution and existing
+tax calculations.
+
+Do not show an authoritative final bill without a valid server
+quote where one is required.
+
+============================================================
+13. MENU AND FOOD IMAGE LIBRARY INTEGRATION
+============================================================
+
+Fix F-013 and F-027.
+
+The existing application currently relies on procedural dish icons.
+
+Prepare menu models to accept optional server-provided image URLs.
+
+Support:
+
+imageUrl
+thumbUrl
+
+Do not make these fields mandatory for older menu data.
+
+Integrate a compatible image loading solution such as Coil where
+appropriate.
+
+Implement:
+
+- Shared image loader.
+- Memory caching.
+- Disk caching.
+- Thumbnail-sized decoding.
+- Lazy image loading.
+- Request deduplication.
+- Loading placeholders.
+- Error placeholders.
+- Offline cached image behavior.
+- Restaurant-specific custom image preservation.
+- Existing menu image URL reuse.
+
+Do not fetch the entire Acropin Food Image Library catalog.
+
+Do not embed the Food Image Library owner key.
+
+Do not request original high-resolution masters for small list cards.
+
+Do not generate an independent food-image subscription system.
+
+The menu API should eventually return an authorized optimized
+image URL for each dish.
+
+Until that endpoint is available, implement and test only the
+Android-side image support using test fixtures.
+
+Do not create fake production menu items.
+
+Fix the inconsistency between low-stock count and filtering.
+
+Use a single low-stock predicate across badges and lists.
+
+Treat sold-out and low-stock states consistently.
+
+Do not allow stock modification without explicit server permission.
+
+============================================================
+14. FIX ROOM DATABASE AND OFFLINE BEHAVIOR
+============================================================
+
+Fix F-017.
+
+Current database:
+
+servedesk_wal.db
+
+Current Room database version:
+
+4
+
+Inspect the existing migration chain.
+
+MIGRATION_1_2
+MIGRATION_2_3
+MIGRATION_3_4
+
+The audit found that MIGRATION_3_4 drops all 14 tables.
+
+Eliminate avoidable destructive migrations.
+
+Preserve existing installed application data wherever possible.
+
+If schema modifications are needed, introduce the next appropriate
+database version and verified migration.
+
+Provide safe migration paths from supported older versions.
+
+Do not modify previously released schema definitions in a way
+that breaks existing installations.
+
+Enable Room schema export and store migration schemas appropriately.
+
+Add appropriate indexes based on real DAO queries, especially
+restaurant and account-scoped reads.
+
+Review:
+
+RestaurantEntity
+WaiterMembershipEntity
+StaffEntity
+RestaurantTableEntity
+MenuItemEntity
+MenuModifierEntity
+OrderLineEntity
+QrOrderEntity
+ServiceAlertEntity
+CancellationLogEntity
+BillSettlementEntity
+SyncLogEntity
+EnrolledDeviceEntity
+RedeemedApprovalProofEntity
+
+Do not delete tables solely because they appear unused.
+
+Confirm dependencies and migration safety first.
+
+Do not introduce an unnecessary offline mutation queue.
+
+The current architecture should prioritize safe cached reads and
+server-confirmed writes.
+
+Offline operations must never falsely indicate that an order
+was submitted, synchronized, paid or sent to the Kitchen.
+
+Do not allow unrestricted offline access after session expiry.
+
+============================================================
+15. CORRECT UI AND UX PROBLEMS
+============================================================
+
+Fix F-023, F-024, F-026, F-027 and F-028.
+
+Preserve the current UI architecture and visual appearance.
+
+- Remove hardcoded Indoor, Patio and Rooftop assumptions.
+- Generate section filters from real data when provided.
+- Hide section filters when section data is unavailable.
+- Prevent overlapping floor-plan table badges.
+- Provide an adaptive grid or scrollable fallback.
+- Do not present a read-only floor layout as an editable owner tool.
+- Remove fake average turn-time values.
+- Remove hardcoded 15-minute estimates.
+- Display unavailable information honestly.
+- Replace the misleading microphone icon with a text-entry shortcut
+  if the feature only supports text input.
+- Preserve existing manual quick-order functionality.
+- Provide consistent low-stock filters.
+- Remove developer-facing Secrets wording from the sign-in screen.
+- Improve loading, empty, error and offline states.
+- Ensure all operational tabs respect active membership.
+
+Do not introduce unrelated features.
+
+Do not redesign the navigation system.
+
+Do not remove a working screen merely because its backend is
+temporarily unavailable.
+
+Use a centralized capability model to control feature availability
+consistently.
+
+Avoid presenting numerous non-functional buttons to restaurant staff.
+
+============================================================
+16. CLEANUP AND BRANDING
+============================================================
+
+Fix F-030 where safe.
+
+The product's customer-facing name should be:
+
+Acropin Restro Waiter
+
+Replace obsolete user-facing ServeDesk branding with the correct
+product name while preserving the existing visual design.
+
+Do not automatically change:
+
+applicationId = com.aistudio.servedesk.wtqrk
+namespace = com.example
+
+Changing application ID affects APK updates, Google OAuth,
+App Links and signing continuity.
+
+Keep these stable until a separate migration decision is made.
+
+Do not rename existing database or preferences files without
+a migration plan.
+
+Review and safely clean up:
+
+- Template example tests.
+- Unused imports.
+- Commented legacy dependencies.
+- Unused resources.
+- Unnecessary Android permissions.
+- Unnecessary Google Services plugin.
+- Obsolete configuration.
+- Dead application code.
+- Legacy user-facing placeholder values.
+
+If Credential Manager does not require Firebase, remove the
+unnecessary Google Services plugin after verifying all dependencies.
+
+Keep legitimate test doubles under src/test.
+
+Do not delete meaningful regression tests.
+
+Replace trivial template tests with useful application tests.
+
+============================================================
+17. RELEASE AND BUILD CONFIGURATION
+============================================================
+
+Fix F-012 to the extent possible inside this repository.
+
+Required production build variables:
+
+RESTRO_API_BASE_URL
+GOOGLE_WEB_CLIENT_ID
+CUSTOMER_WEB_ORIGIN
+RESTRO_APP_LINK_HOST
+
+Requirements:
+
+- Properly document all variables.
+- Keep .env files untracked.
+- Commit only a safe .env.example template.
+- Remove obsolete order.servedesk.app production fallbacks.
+- Require valid HTTPS production origins.
+- Keep App Link manifest host synchronized with runtime parsing.
+- Do not use UNCONFIGURED values in a releasable production APK.
+- Make missing production configuration fail clearly during
+  release preparation.
+- Keep local tests and debug compilation possible without
+  production credentials.
+
+Review release signing configuration.
+
+Support secure external injection of the required signing values.
+
+KEYSTORE_PATH
+KEY_ALIAS
+STORE_PASSWORD
+KEY_PASSWORD
+
+Do not create or replace a production keystore.
+
+Never commit signing credentials.
+
+Review R8 and resource shrinking readiness.
+
+Enable appropriate release optimization only after verifying
+serialization, Room, Credential Manager, QR generation and
+required reflection behavior.
+
+Add narrowly scoped keep rules where necessary.
+
+Update GitHub Actions to support:
+
+- Debug compilation.
+- Unit tests.
+- Android lint.
+- Existing applicable Node tests.
+- Safe build artifact handling.
+- Optional manually triggered signed release preparation
+  when valid signing credentials are provided.
+
+Do not automatically publish releases.
+
+Do not deploy.
+
+Provide a deployment handoff for the following backend values.
+
+WAITER_APK_URL
+WAITER_PACKAGE_NAME
+WAITER_SIGNING_SHA256
+STAFF_INVITE_ORIGIN
+STAFF_GOOGLE_CLIENT_ID
+
+Document the distinction between debug certificate, directly
+distributed release signing certificate and Play App Signing
+certificate.
+
+Use the certificate that signs the APK installed by the user.
+
+Do not assume the shared Worker currently supports multiple
+fingerprints in a single configuration variable.
+
+============================================================
+18. HANDLE ALL 20 MISSING BACKEND OPERATIONS
+============================================================
+
+The existing Android project contains operations that are not
+available in the current shared backend.
+
+These include:
+
+- Device key enrollment.
+- Floor table actions.
+- Menu retrieval.
+- Dish stock updates.
+- Modifier stock updates.
+- Restore menu availability.
+- Order retrieval.
+- Order submission.
+- Course firing.
+- Item status updates.
+- Item cancellation.
+- QR inbox retrieval.
+- QR order approval.
+- QR order rejection.
+- Alert retrieval.
+- Alert acknowledgment.
+- Alert resolution.
+- Bill quote.
+- Bill settlement.
+- Staff reports.
+
+For every missing operation:
+
+1. Identify its current Android implementation.
+2. Fix Android-side correctness problems.
+3. Preserve legitimate UI and domain logic.
+4. Prevent unauthorized API requests.
+5. Prevent fake success.
+6. Prevent unrelated local database mutations.
+7. Disable the operation through centralized capability checks
+   until its real backend contract is available.
+8. Document the exact integration requirement.
+
+Do not implement a second independent production backend.
+
+Create a detailed document:
+
+docs/WAITER_BACKEND_INTEGRATION.md
+
+For each operation include:
+
+- Feature.
+- Current Android file and method.
+- Proposed HTTP method.
+- Proposed API endpoint.
+- Authorization requirements.
+- Required permission.
+- Exact proposed request JSON.
+- Exact proposed response JSON.
+- Required error handling.
+- Idempotency requirements.
+- Restaurant isolation requirements.
+- Database consistency requirements.
+- Existing Android DTO.
+- Required Kitchen integration.
+- Required Owner integration.
+- Required Customer PWA integration.
+- Expected cache behavior.
+- Recommended real-time notification behavior.
+
+Mark every proposed endpoint clearly as PROPOSED.
+
+Do not describe these as deployed or available.
+
+The external Restro backend engineering team will review and
+implement the approved contracts separately.
+
+============================================================
+19. AUTOMATED TESTING — MANDATORY
+============================================================
+
+The previous audit found 21 passing Android tests.
+
+However, those tests do not verify the actual HttpRestroStaffApi
+JSON contract.
+
+Add genuine HTTP client contract tests using a compatible local
+MockWebServer or equivalent isolated HTTP fixture server.
+
+Exercise the real HttpRestroStaffApi implementation.
+
+Do not rely exclusively on FakeRestroStaffApi.
+
+Verify exact request body keys, headers, methods, paths and
+response parsing.
+
+Add tests for all of the following.
+
+AUTHENTICATION
+
+- Valid session response.
+- Session request containing only idToken.
+- Correct expiresAt parsing.
+- Empty membership list.
+- Missing required token.
+- Expired session.
+- Google sign-in cancellation.
+- Wrong Google account.
+- Logout.
+- Account switching.
+
+INVITATIONS
+
+- Valid waiter invitation.
+- Correct request field named token.
+- Correct waiter role.
+- Invalid token.
+- Wrong host.
+- Kitchen invitation rejection.
+- Expired invitation.
+- Revoked invitation.
+- Forwarded invitation.
+- Repeated acceptance.
+- Sign-in persistence.
+- App restart recovery.
+- Neutral 403 recovery.
+
+MULTI-TENANCY
+
+- Two restaurant memberships.
+- Kitchen-only membership.
+- Unknown role rejection.
+- No active membership.
+- All tabs protected.
+- Restaurant A to Restaurant B switch.
+- Delayed Restaurant A response.
+- Actual Room state after delayed response.
+- Same-account membership removal.
+- Unauthorized tenant cache cleanup.
+- Logout preference cleanup.
+
+QR
+
+- String table numbers.
+- Non-sequential tables.
+- Leading-zero table numbers.
+- Alphanumeric tables.
+- Valid server-issued QR decoding.
+- Incorrect restaurant slug.
+- Malformed QR paths.
+- Table token rotation.
+- Deleted table.
+- Checkout approval disabled.
+- No device enrollment during ordinary sign-in.
+
+ORDERS AND PAYMENTS
+
+- Cart review and removal.
+- Modifier price calculation.
+- Double-tap protection.
+- Stable idempotency keys.
+- Mixed held and fired items.
+- Failed order submission.
+- No fake synchronization.
+- Bill dialog cancellation.
+- Service charge plus tip display.
+- Exact decimal-to-paise conversion.
+- Unauthorized settlement blocked.
+- No local paid state after failure.
+
+PERFORMANCE
+
+- No 15-second full synchronization loop.
+- No background polling.
+- No repeated unsupported endpoint requests.
+- No duplicate requests during recomposition.
+- No unnecessary request on fresh QR opening.
+- Deduplicated concurrent refresh.
+- Connectivity recovery debounce.
+- HTTP 429 backoff.
+- Request counts for startup, sign-in and restaurant selection.
+
+DATABASE
+
+- Supported database migrations.
+- No avoidable destructive migration.
+- Existing Room records after upgrade.
+- Restaurant-scoped cleanup.
+- Account isolation.
+- Secure session storage.
+- Encryption migration.
+- Key invalidation recovery.
+
+Run the appropriate existing commands.
+
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest
+./gradlew :app:lintDebug
+
+Run the existing applicable prototype Node tests.
+
+node --test backend/restro-pwa-waiter/test/waiter_backend.test.mjs
+
+Run any additional local verification commands introduced by
+your changes.
+
+Fix compilation failures, test failures and relevant lint issues.
+
+Do not weaken assertions or delete failing tests to create a
+false successful report.
+
+If a physical Android device, Google OAuth configuration, signing
+credential or external backend is unavailable, explicitly label
+those tests as externally blocked.
+
+============================================================
+20. REQUIRED IMPLEMENTATION DOCUMENTATION
+============================================================
+
+Create or update the following documents.
+
+docs/WAITER_IMPLEMENTATION_REPORT.md
+docs/WAITER_BACKEND_INTEGRATION.md
+docs/WAITER_RELEASE_CHECKLIST.md
+docs/WAITER_API_REQUEST_BUDGET.md
+
+The documentation must describe the implemented code accurately.
+
+Include:
+
+- What changed.
+- Why it changed.
+- Remaining limitations.
+- Supported real backend operations.
+- Unsupported backend operations.
+- Production configuration requirements.
+- Authentication flow.
+- Multi-tenant data isolation.
+- QR lifecycle.
+- Database migrations.
+- Performance improvements.
+- Testing results.
+- Android release preparation.
+- External dependencies.
+
+Keep documentation concise and technically useful.
+
+============================================================
+21. FINAL REPORT REQUIRED
+============================================================
+
+After completing all possible implementation work, give me a
+structured final report in English.
+
+SECTION A — EXECUTIVE SUMMARY
+
+- Total findings addressed.
+- Total findings fixed and tested.
+- Total externally blocked findings.
+- Remaining critical findings.
+- Remaining high-priority findings.
+- Android build status.
+- Android test status.
+- Lint status.
+- Production readiness.
+
+SECTION B — ALL 30 FINDINGS
+
+Provide a complete F-001 through F-030 status table.
+
+SECTION C — FILES CHANGED
+
+List every modified, added and removed file with a short reason.
+
+SECTION D — REAL API COMPATIBILITY
+
+Provide a table covering all 24 existing Android API operations.
+
+Show which operations are now compatible with the supplied shared
+Restro contract, which remain unavailable, and which are gated.
+
+SECTION E — TEST RESULTS
+
+Provide exact commands and actual results.
+
+Separate:
+
+- JVM unit tests.
+- Robolectric tests.
+- Real HTTP client contract tests.
+- Room migration tests.
+- QR decoding tests.
+- Prototype backend tests.
+- Physical-device tests.
+- External integration tests.
+
+SECTION F — PERFORMANCE
+
+Provide the original and updated request counts.
+
+Include estimates for 1, 10, 100, 300, 500 and 1,000 restaurants.
+
+Show all assumptions and formulas.
+
+SECTION G — SECURITY
+
+Explain how session encryption, membership enforcement, payment
+authorization and tenant cleanup were implemented.
+
+SECTION H — BACKEND ENGINEERING HANDOFF
+
+Provide the exact outstanding requirements for the shared Restro
+backend team.
+
+Include the complete proposed request and response contracts.
+
+SECTION I — MANUAL CONFIGURATION
+
+List only the configuration that genuinely requires external
+credentials, account access, signed certificates or deployment.
+
+SECTION J — FINAL READINESS
+
+Answer these questions individually using YES, NO, PARTIAL or
+UNVERIFIED.
+
+1. Can the APK compile?
+2. Can a real Google account authenticate with the supplied contract?
+3. Can a waiter accept the correct invitation?
+4. Can the waiter access multiple authorized restaurants?
+5. Can the waiter display the correct customer table QR?
+6. Is restaurant data isolated?
+7. Is unauthorized payment settlement blocked?
+8. Is unnecessary polling eliminated?
+9. Can the waiter submit a real restaurant order?
+10. Can the Kitchen APK receive that order?
+11. Can the waiter receive real kitchen alerts?
+12. Can the application operate without demo data?
+13. Is the application ready for an onboarding and QR pilot?
+14. Is the application ready for full production operations?
+15. What exactly remains before deployment?
+
+Do not claim real Google authentication, live App Links, production
+payments or full operational integration were verified when only
+local fixtures were used.
+
+============================================================
+22. FINAL EXECUTION INSTRUCTION
+============================================================
+
+Begin working immediately.
+
+First inspect the current working tree and the Phase 1 findings.
+
+Then implement the corrections in priority order.
+
+Continue through all Android-side work, automated testing,
+performance optimization and documentation.
+
+Do not stop after fixing only the first four critical issues.
+
+Do not ask me to manually edit source files.
+
+Do not create temporary demo functionality.
+
+Do not hide missing backend requirements.
+
+Do not change the existing product design unnecessarily.
+
+Do not deploy or publish anything.
+
+Return the completed implementation report and backend integration
+handoff after all legitimately achievable work is finished.

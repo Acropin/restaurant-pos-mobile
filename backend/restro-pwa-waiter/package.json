@@ -1,0 +1,14 @@
+{
+  "name": "restro-pwa-waiter-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker + D1 backend contract for the Acropin Restro Waiter APK",
+  "scripts": {
+    "test": "node --test test/waiter_backend.test.mjs",
+    "migrate:local": "wrangler d1 migrations apply restro-waiter-db --local",
+    "migrate:remote": "wrangler d1 migrations apply restro-waiter-db --remote",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  }
+}

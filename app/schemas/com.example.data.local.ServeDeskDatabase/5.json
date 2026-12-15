@@ -1,0 +1,1342 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 5,
+    "identityHash": "041dde8bf74d4dccaad2ca58bf0e7e11",
+    "entities": [
+      {
+        "tableName": "restaurants",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `slug` TEXT NOT NULL, `customerWebDomain` TEXT NOT NULL, `checkoutApprovalEnabled` INTEGER NOT NULL, `gstEnabled` INTEGER NOT NULL, `serviceChargeEnabled` INTEGER NOT NULL, `serviceChargeBps` INTEGER NOT NULL, `supportedActionsCsv` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "slug",
+            "columnName": "slug",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "customerWebDomain",
+            "columnName": "customerWebDomain",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "checkoutApprovalEnabled",
+            "columnName": "checkoutApprovalEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gstEnabled",
+            "columnName": "gstEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serviceChargeEnabled",
+            "columnName": "serviceChargeEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serviceChargeBps",
+            "columnName": "serviceChargeBps",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "supportedActionsCsv",
+            "columnName": "supportedActionsCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "waiter_memberships",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `restaurantId` TEXT NOT NULL, `staffId` TEXT NOT NULL, `role` TEXT NOT NULL, `isActive` INTEGER NOT NULL, `canManageStock` INTEGER NOT NULL, `canCancelCooked` INTEGER NOT NULL, `canRotateQrToken` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restaurantId",
+            "columnName": "restaurantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "staffId",
+            "columnName": "staffId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isActive",
+            "columnName": "isActive",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canManageStock",
+            "columnName": "canManageStock",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canCancelCooked",
+            "columnName": "canCancelCooked",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canRotateQrToken",
+            "columnName": "canRotateQrToken",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_waiter_memberships_restaurantId_staffId",
+            "unique": false,
+            "columnNames": [
+              "restaurantId",
+              "staffId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_waiter_memberships_restaurantId_staffId` ON `${TABLE_NAME}` (`restaurantId`, `staffId`)"
+          },
+          {
+            "name": "index_waiter_memberships_restaurantId",
+            "unique": false,
+            "columnNames": [
+              "restaurantId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_waiter_memberships_restaurantId` ON `${TABLE_NAME}` (`restaurantId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "enrolled_devices",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`deviceKeyId` TEXT NOT NULL, `restaurantId` TEXT NOT NULL, `waiterId` TEXT NOT NULL, `publicKeyBase64` TEXT NOT NULL, `deviceLabel` TEXT NOT NULL, `isRevoked` INTEGER NOT NULL, `enrolledAtMillis` INTEGER NOT NULL, PRIMARY KEY(`deviceKeyId`))",
+        "fields": [
+          {
+            "fieldPath": "deviceKeyId",
+            "columnName": "deviceKeyId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restaurantId",
+            "columnName": "restaurantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "waiterId",
+            "columnName": "waiterId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "publicKeyBase64",
+            "columnName": "publicKeyBase64",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deviceLabel",
+            "columnName": "deviceLabel",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isRevoked",
+            "columnName": "isRevoked",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "enrolledAtMillis",
+            "columnName": "enrolledAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "deviceKeyId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_enrolled_devices_restaurantId_waiterId",
+            "unique": false,
+            "columnNames": [
+              "restaurantId",
+              "waiterId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_enrolled_devices_restaurantId_waiterId` ON `${TABLE_NAME}` (`restaurantId`, `waiterId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "redeemed_approval_proofs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`redemptionId` TEXT NOT NULL, `restaurantId` TEXT NOT NULL, `tableId` TEXT NOT NULL, `deviceKeyId` TEXT NOT NULL, `idempotencyKey` TEXT NOT NULL, `orderId` TEXT NOT NULL, `redeemedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`redemptionId`))",
+        "fields": [
+          {
+            "fieldPath": "redemptionId",
+            "columnName": "redemptionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restaurantId",
+            "columnName": "restaurantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableId",
+            "columnName": "tableId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deviceKeyId",
+            "columnName": "deviceKeyId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "idempotencyKey",
+            "columnName": "idempotencyKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "orderId",
+            "columnName": "orderId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "redeemedAtMillis",
+            "columnName": "redeemedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "redemptionId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_redeemed_approval_proofs_restaurantId_idempotencyKey",
+            "unique": false,
+            "columnNames": [
+              "restaurantId",
+              "idempotencyKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_redeemed_approval_proofs_restaurantId_idempotencyKey` ON `${TABLE_NAME}` (`restaurantId`, `idempotencyKey`)"
+          }
+        ]
+      },
+      {
+        "tableName": "staff",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `role` TEXT NOT NULL, `section` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "section",
+            "columnName": "section",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "restaurant_tables",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `restaurantId` TEXT NOT NULL, `tableNumber` INTEGER NOT NULL, `section` TEXT NOT NULL, `capacity` INTEGER NOT NULL, `guestCount` INTEGER NOT NULL, `status` TEXT NOT NULL, `ownerWaiterId` TEXT, `ownerWaiterName` TEXT, `seatedAtMillis` INTEGER, `lastStepAtMillis` INTEGER, `activeCourse` TEXT NOT NULL, `runningTotalPaise` INTEGER NOT NULL, `currentItemSummary` TEXT NOT NULL, `mergedIntoTableId` TEXT, `posX` REAL NOT NULL, `posY` REAL NOT NULL, `shape` TEXT NOT NULL, `updatedAtMillis` INTEGER NOT NULL, `confirmedMenuPath` TEXT, `menuTokenConfirmedAtMillis` INTEGER, `tableNumberLabel` TEXT NOT NULL, `hasAuthoritativeStatus` INTEGER NOT NULL, PRIMARY KEY(`restaurantId`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restaurantId",
+            "columnName": "restaurantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableNumber",
+            "columnName": "tableNumber",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "section",
+            "columnName": "section",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "capacity",
+            "columnName": "capacity",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "guestCount",
+            "columnName": "guestCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerWaiterId",
+            "columnName": "ownerWaiterId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "ownerWaiterName",
+            "columnName": "ownerWaiterName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "seatedAtMillis",
+            "columnName": "seatedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastStepAtMillis",
+            "columnName": "lastStepAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "activeCourse",
+            "columnName": "activeCourse",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "runningTotalPaise",
+            "columnName": "runningTotalPaise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currentItemSummary",
+            "columnName": "currentItemSummary",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mergedIntoTableId",
+            "columnName": "mergedIntoTableId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "posX",
+            "columnName": "posX",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "posY",
+            "columnName": "posY",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "shape",
+            "columnName": "shape",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMillis",
+            "columnName": "updatedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "confirmedMenuPath",
+            "columnName": "confirmedMenuPath",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "menuTokenConfirmedAtMillis",
+            "columnName": "menuTokenConfirmedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "tableNumberLabel",
+            "columnName": "tableNumberLabel",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hasAuthoritativeStatus",
+            "columnName": "hasAuthoritativeStatus",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "restaurantId",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_restaurant_tables_restaurantId_tableNumber",
+            "unique": false,
+            "columnNames": [
+              "restaurantId",
+              "tableNumber"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_restaurant_tables_restaurantId_tableNumber` ON `${TABLE_NAME}` (`restaurantId`, `tableNumber`)"
+          }
+        ]
+      },
+      {
+        "tableName": "menu_items",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `restaurantId` TEXT NOT NULL, `nameEn` TEXT NOT NULL, `nameHi` TEXT NOT NULL, `category` TEXT NOT NULL, `station` TEXT NOT NULL, `course` TEXT NOT NULL, `pricePaise` INTEGER NOT NULL, `gstBps` INTEGER NOT NULL, `isVeg` INTEGER NOT NULL, `isJainAvailable` INTEGER NOT NULL, `isFavorite` INTEGER NOT NULL, `isSoldOut` INTEGER NOT NULL, `remainingQty` INTEGER, `scheduledReturnTime` TEXT, `allergens` TEXT NOT NULL, `pairingHint` TEXT NOT NULL, `thumbnailKey` TEXT NOT NULL, `updatedAtMillis` INTEGER NOT NULL, `imageUrl` TEXT, `thumbUrl` TEXT, PRIMARY KEY(`restaurantId`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restaurantId",
+            "columnName": "restaurantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nameEn",
+            "columnName": "nameEn",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nameHi",
+            "columnName": "nameHi",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "station",
+            "columnName": "station",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "course",
+            "columnName": "course",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pricePaise",
+            "columnName": "pricePaise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gstBps",
+            "columnName": "gstBps",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isVeg",
+            "columnName": "isVeg",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isJainAvailable",
+            "columnName": "isJainAvailable",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isFavorite",
+            "columnName": "isFavorite",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isSoldOut",
+            "columnName": "isSoldOut",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remainingQty",
+            "columnName": "remainingQty",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "scheduledReturnTime",
+            "columnName": "scheduledReturnTime",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "allergens",
+            "columnName": "allergens",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pairingHint",
+            "columnName": "pairingHint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "thumbnailKey",
+            "columnName": "thumbnailKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMillis",
+            "columnName": "updatedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "imageUrl",
+            "columnName": "imageUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "thumbUrl",
+            "columnName": "thumbUrl",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "restaurantId",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_menu_items_restaurantId",
+            "unique": false,
+            "columnNames": [
+              "restaurantId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_menu_items_restaurantId` ON `${TABLE_NAME}` (`restaurantId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "menu_modifiers",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `restaurantId` TEXT NOT NULL, `nameEn` TEXT NOT NULL, `nameHi` TEXT NOT NULL, `pricePaise` INTEGER NOT NULL, `isSoldOut` INTEGER NOT NULL, `groupName` TEXT NOT NULL, PRIMARY KEY(`restaurantId`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restaurantId",
+            "columnName": "restaurantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nameEn",
+            "columnName": "nameEn",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nameHi",
+            "columnName": "nameHi",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pricePaise",
+            "columnName": "pricePaise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isSoldOut",
+            "columnName": "isSoldOut",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "groupName",
+            "columnName": "groupName",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "restaurantId",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_menu_modifiers_restaurantId",
+            "unique": false,
+            "columnNames": [
+              "restaurantId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_menu_modifiers_restaurantId` ON `${TABLE_NAME}` (`restaurantId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "order_lines",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `restaurantId` TEXT NOT NULL, `tableId` TEXT NOT NULL, `tableNumber` INTEGER NOT NULL, `menuItemId` TEXT NOT NULL, `dishNameEn` TEXT NOT NULL, `dishNameHi` TEXT NOT NULL, `thumbnailKey` TEXT NOT NULL, `station` TEXT NOT NULL, `course` TEXT NOT NULL, `seatNumber` INTEGER NOT NULL, `quantityDelta` INTEGER NOT NULL, `unitPricePaise` INTEGER NOT NULL, `gstBps` INTEGER NOT NULL, `modifiersSummary` TEXT NOT NULL, `status` TEXT NOT NULL, `instructions` TEXT NOT NULL, `allergyFlags` TEXT NOT NULL, `waiterId` TEXT NOT NULL, `waiterName` TEXT NOT NULL, `tableSection` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, `firedAtMillis` INTEGER, `readyAtMillis` INTEGER, `servedAtMillis` INTEGER, `syncStatus` TEXT NOT NULL, PRIMARY KEY(`restaurantId`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restaurantId",
+            "columnName": "restaurantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableId",
+            "columnName": "tableId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableNumber",
+            "columnName": "tableNumber",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "menuItemId",
+            "columnName": "menuItemId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dishNameEn",
+            "columnName": "dishNameEn",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dishNameHi",
+            "columnName": "dishNameHi",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "thumbnailKey",
+            "columnName": "thumbnailKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "station",
+            "columnName": "station",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "course",
+            "columnName": "course",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "seatNumber",
+            "columnName": "seatNumber",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quantityDelta",
+            "columnName": "quantityDelta",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "unitPricePaise",
+            "columnName": "unitPricePaise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gstBps",
+            "columnName": "gstBps",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "modifiersSummary",
+            "columnName": "modifiersSummary",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "instructions",
+            "columnName": "instructions",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "allergyFlags",
+            "columnName": "allergyFlags",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "waiterId",
+            "columnName": "waiterId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "waiterName",
+            "columnName": "waiterName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableSection",
+            "columnName": "tableSection",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "firedAtMillis",
+            "columnName": "firedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "readyAtMillis",
+            "columnName": "readyAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "servedAtMillis",
+            "columnName": "servedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "syncStatus",
+            "columnName": "syncStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "restaurantId",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_order_lines_restaurantId_tableId",
+            "unique": false,
+            "columnNames": [
+              "restaurantId",
+              "tableId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_order_lines_restaurantId_tableId` ON `${TABLE_NAME}` (`restaurantId`, `tableId`)"
+          },
+          {
+            "name": "index_order_lines_tableId",
+            "unique": false,
+            "columnNames": [
+              "tableId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_order_lines_tableId` ON `${TABLE_NAME}` (`tableId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "qr_orders",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `restaurantId` TEXT NOT NULL, `tableId` TEXT NOT NULL, `tableNumber` INTEGER NOT NULL, `guestLabel` TEXT NOT NULL, `itemsSummary` TEXT NOT NULL, `serializedItems` TEXT NOT NULL, `totalAmountPaise` INTEGER NOT NULL, `estimatedMinutes` INTEGER NOT NULL, `status` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, PRIMARY KEY(`restaurantId`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restaurantId",
+            "columnName": "restaurantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableId",
+            "columnName": "tableId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableNumber",
+            "columnName": "tableNumber",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "guestLabel",
+            "columnName": "guestLabel",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "itemsSummary",
+            "columnName": "itemsSummary",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serializedItems",
+            "columnName": "serializedItems",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalAmountPaise",
+            "columnName": "totalAmountPaise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "estimatedMinutes",
+            "columnName": "estimatedMinutes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "restaurantId",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_qr_orders_restaurantId_status",
+            "unique": false,
+            "columnNames": [
+              "restaurantId",
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_qr_orders_restaurantId_status` ON `${TABLE_NAME}` (`restaurantId`, `status`)"
+          }
+        ]
+      },
+      {
+        "tableName": "service_alerts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `restaurantId` TEXT NOT NULL, `tableId` TEXT NOT NULL, `tableNumber` INTEGER NOT NULL, `type` TEXT NOT NULL, `titleEn` TEXT NOT NULL, `titleHi` TEXT NOT NULL, `details` TEXT NOT NULL, `targetWaiterId` TEXT, `targetWaiterName` TEXT NOT NULL, `escalatedTo` TEXT, `escalationLevel` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, `acceptedAtMillis` INTEGER, `resolvedAtMillis` INTEGER, `responseTimeSec` INTEGER, PRIMARY KEY(`restaurantId`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restaurantId",
+            "columnName": "restaurantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableId",
+            "columnName": "tableId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableNumber",
+            "columnName": "tableNumber",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "titleEn",
+            "columnName": "titleEn",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "titleHi",
+            "columnName": "titleHi",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "details",
+            "columnName": "details",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetWaiterId",
+            "columnName": "targetWaiterId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "targetWaiterName",
+            "columnName": "targetWaiterName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "escalatedTo",
+            "columnName": "escalatedTo",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "escalationLevel",
+            "columnName": "escalationLevel",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "acceptedAtMillis",
+            "columnName": "acceptedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "resolvedAtMillis",
+            "columnName": "resolvedAtMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "responseTimeSec",
+            "columnName": "responseTimeSec",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "restaurantId",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_service_alerts_restaurantId_resolvedAtMillis",
+            "unique": false,
+            "columnNames": [
+              "restaurantId",
+              "resolvedAtMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_service_alerts_restaurantId_resolvedAtMillis` ON `${TABLE_NAME}` (`restaurantId`, `resolvedAtMillis`)"
+          }
+        ]
+      },
+      {
+        "tableName": "cancellation_logs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `restaurantId` TEXT NOT NULL, `orderLineId` TEXT NOT NULL, `tableNumber` INTEGER NOT NULL, `dishName` TEXT NOT NULL, `quantity` INTEGER NOT NULL, `wasCookingStarted` INTEGER NOT NULL, `reason` TEXT NOT NULL, `approverName` TEXT NOT NULL, `kitchenStatus` TEXT NOT NULL, `wastageCostPaise` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, PRIMARY KEY(`restaurantId`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restaurantId",
+            "columnName": "restaurantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "orderLineId",
+            "columnName": "orderLineId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableNumber",
+            "columnName": "tableNumber",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dishName",
+            "columnName": "dishName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quantity",
+            "columnName": "quantity",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wasCookingStarted",
+            "columnName": "wasCookingStarted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reason",
+            "columnName": "reason",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "approverName",
+            "columnName": "approverName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kitchenStatus",
+            "columnName": "kitchenStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wastageCostPaise",
+            "columnName": "wastageCostPaise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "restaurantId",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_cancellation_logs_restaurantId",
+            "unique": false,
+            "columnNames": [
+              "restaurantId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_cancellation_logs_restaurantId` ON `${TABLE_NAME}` (`restaurantId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "bill_settlements",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `restaurantId` TEXT NOT NULL, `tableId` TEXT NOT NULL, `tableNumber` INTEGER NOT NULL, `waiterName` TEXT NOT NULL, `subtotalPaise` INTEGER NOT NULL, `gstPaise` INTEGER NOT NULL, `serviceChargePaise` INTEGER NOT NULL, `voluntaryTipPaise` INTEGER NOT NULL, `totalPaidPaise` INTEGER NOT NULL, `splitSummary` TEXT NOT NULL, `paymentMethod` TEXT NOT NULL, `turnTimeMinutes` INTEGER NOT NULL, `settledAtMillis` INTEGER NOT NULL, PRIMARY KEY(`restaurantId`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "restaurantId",
+            "columnName": "restaurantId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableId",
+            "columnName": "tableId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tableNumber",
+            "columnName": "tableNumber",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "waiterName",
+            "columnName": "waiterName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "subtotalPaise",
+            "columnName": "subtotalPaise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gstPaise",
+            "columnName": "gstPaise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serviceChargePaise",
+            "columnName": "serviceChargePaise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "voluntaryTipPaise",
+            "columnName": "voluntaryTipPaise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalPaidPaise",
+            "columnName": "totalPaidPaise",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "splitSummary",
+            "columnName": "splitSummary",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "paymentMethod",
+            "columnName": "paymentMethod",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "turnTimeMinutes",
+            "columnName": "turnTimeMinutes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "settledAtMillis",
+            "columnName": "settledAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "restaurantId",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_bill_settlements_restaurantId",
+            "unique": false,
+            "columnNames": [
+              "restaurantId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_bill_settlements_restaurantId` ON `${TABLE_NAME}` (`restaurantId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sync_logs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `eventType` TEXT NOT NULL, `payloadJson` TEXT NOT NULL, `originDeviceId` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, `synced` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eventType",
+            "columnName": "eventType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payloadJson",
+            "columnName": "payloadJson",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "originDeviceId",
+            "columnName": "originDeviceId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtMillis",
+            "columnName": "createdAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "synced",
+            "columnName": "synced",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '041dde8bf74d4dccaad2ca58bf0e7e11')"
+    ]
+  }
+}
