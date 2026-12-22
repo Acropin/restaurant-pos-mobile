@@ -158,7 +158,9 @@ fun CheckoutApprovalQrScreen(
     }
   }
 
-  val validProof = activeProof?.takeIf { preciseNowMs < it.token.expiresAtMillis && isForegroundActive && !uiState.isSignedOut }
+  val validProof = activeProof?.takeIf { preciseNowMs < it.token.expiresAtMillis && isForegroundActive && !uiState.isSignedOut &&
+      uiState.hasActiveMembership && it.token.restaurantId == restaurant.id && it.token.tableId == tableId &&
+      it.token.waiterId == uiState.activeStaff.id }
   val proofTtlMs = validProof?.let { (it.token.expiresAtMillis - it.token.issuedAtMillis).coerceAtLeast(1L) }
     ?: ApprovalTokenCodec.DEFAULT_TTL_MILLIS
   val maxSeconds = ceil(proofTtlMs / 1000.0).toInt().coerceAtLeast(1)
@@ -285,7 +287,7 @@ fun CheckoutApprovalQrScreen(
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
                 Text(
-                  text = "ES256 P-256 hardware/Keystore key · Table-bound · 10s single-use proof",
+                  text = "Pay Later · One order per 10-second code",
                   fontSize = 11.sp,
                   color = c.inkSecondary
                 )
@@ -321,7 +323,7 @@ fun CheckoutApprovalQrScreen(
                     textAlign = TextAlign.Center
                   )
                   Text(
-                    text = "${restaurant.name} does not currently enable ES256 checkout approval proofs.",
+                    text = "${restaurant.name} does not currently enable Pay Later.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.inkSecondary,
                     textAlign = TextAlign.Center
@@ -345,7 +347,7 @@ fun CheckoutApprovalQrScreen(
                   OutlinedButton(onClick = onRequestFreshProof) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Retry Enrollment")
+                    Text("Retry")
                   }
                 }
 
@@ -385,7 +387,7 @@ fun CheckoutApprovalQrScreen(
                         )
                       }
                       Text(
-                        text = "Key ${validProof.token.deviceKeyId}",
+                        text = "Table $tableLabel",
                         fontSize = 11.sp,
                         color = c.inkSecondary,
                         maxLines = 1
@@ -402,21 +404,13 @@ fun CheckoutApprovalQrScreen(
                       strokeCap = StrokeCap.Round
                     )
                     Text(
-                      text = "Token ID: ${validProof.token.redemptionId.take(12)}… · Rotates automatically every 10s while visible",
+                      text = "Scan once. Wait for the next code for another order.",
                       fontSize = 11.sp,
                       color = c.inkSecondary,
                       textAlign = TextAlign.Center
                     )
                   }
 
-                  OutlinedButton(
-                    onClick = onRequestFreshProof,
-                    modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
-                  ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("Rotate New Proof Now")
-                  }
                 }
 
                 else -> {

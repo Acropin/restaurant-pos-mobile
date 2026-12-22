@@ -50,7 +50,8 @@ data class RemoteRestaurantDto(
   val gstEnabled: Boolean = true,
   val serviceChargeEnabled: Boolean = false,
   val serviceChargeBps: Int = 0,
-  val supportedActions: Set<String> = emptySet()
+  val supportedActions: Set<String> = emptySet(),
+  val payLaterSecret: String = ""
 )
 
 data class RemoteMembershipDto(
@@ -91,7 +92,8 @@ data class InviteAcceptResponse(
   val canRotateQrToken: Boolean = false,
   val sessionToken: String? = null,
   val expiresAtMillis: Long? = null,
-  val supportedActions: Set<String> = emptySet()
+  val supportedActions: Set<String> = emptySet(),
+  val payLaterSecret: String = ""
 )
 
 data class RemoteTableDto(
@@ -676,6 +678,7 @@ class HttpRestroStaffApi(
         role = role,
         membershipActive = active,
         checkoutApprovalEnabled = checkoutApproval,
+        payLaterSecret = restObj?.optString("payLaterSecret").orEmpty(),
         gstEnabled = restObj?.optBoolean("gstEnabled", true) ?: true,
         serviceChargeEnabled = restObj?.optBoolean("serviceChargeEnabled", false) ?: false,
         serviceChargeBps = restObj?.optInt("serviceChargeBps", 0) ?: 0,
@@ -1414,6 +1417,7 @@ class HttpRestroStaffApi(
             name = obj.optString("name", "").trim().ifBlank { humanizeRestaurantSlug(slug) },
             slug = slug,
             customerWebDomain = obj.optString("customerWebDomain").trim().ifBlank { defaultCustomerOriginProvider() },
+            payLaterSecret = obj.optString("payLaterSecret"),
             checkoutApprovalEnabled = obj.optBoolean("checkoutApprovalEnabled", false),
             gstEnabled = obj.optBoolean("gstEnabled", true),
             serviceChargeEnabled = obj.optBoolean("serviceChargeEnabled", false),

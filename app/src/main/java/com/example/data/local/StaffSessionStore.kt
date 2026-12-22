@@ -192,6 +192,7 @@ class StaffSessionStore(
     val RECOVERY_REASON = stringPreferencesKey("recovery_reason")
 
     // Encrypted at-rest keys
+    val ENC_PAY_LATER = stringPreferencesKey("enc_pay_later")
     val ENC_SESSION_TOKEN = stringPreferencesKey("enc_session_token")
     val ENC_ACCOUNT_SCOPE = stringPreferencesKey("enc_account_scope")
     val ENC_STAFF_ID = stringPreferencesKey("enc_staff_id")
@@ -275,9 +276,11 @@ class StaffSessionStore(
     staffId: String = "",
     staffEmail: String = "",
     staffName: String = "",
-    expiresAtMillis: Long
+    expiresAtMillis: Long,
+    payLaterKeys: Map<String, String> = emptyMap()
   ) {
     context.sessionDataStore.edit { prefs ->
+      prefs[Keys.ENC_PAY_LATER] = cipher.encrypt(org.json.JSONObject(payLaterKeys).toString())
       prefs[Keys.AUTH_MODE] = AuthSessionMode.RESTRO_LIVE.name
       prefs[Keys.ENC_SESSION_TOKEN] = cipher.encrypt(sessionToken)
       if (accountScope.isNotBlank()) prefs[Keys.ENC_ACCOUNT_SCOPE] = cipher.encrypt(accountScope) else prefs.remove(Keys.ENC_ACCOUNT_SCOPE)
@@ -288,6 +291,23 @@ class StaffSessionStore(
       prefs.remove(Keys.RECOVERY_REASON)
       removeLegacyPlaintextKeys(prefs)
     }
+  }
+
+  suspend fun addPayLaterKey(scope: String, slug: String, secret: String) {
+    context.sessionDataStore.edit { prefs ->
+      if (decodePreferencesStrict(prefs).accountScope != scope) return@edit
+      val keys = org.json.JSONObject(prefs[Keys.ENC_PAY_LATER]?.let { cipher.decrypt(it) } ?: "{}")
+      prefs[Keys.ENC_PAY_LATER] = cipher.encrypt(keys.put(slug, secret).toString())
+    }
+  }
+
+  suspend fun payLaterKey(scope: String, slug: String): Pair<String, Long>? {
+    val prefs = context.sessionDataStore.data.first()
+    val session = decodePreferencesStrict(prefs)
+    if (!session.isLiveAuthenticated || session.accountScope != scope || session.expiresAtMillis <= System.currentTimeMillis()) return null
+    val encrypted = prefs[Keys.ENC_PAY_LATER] ?: return null
+    val secret = org.json.JSONObject(cipher.decrypt(encrypted)).optString(slug)
+    return secret.takeIf { it.length == 64 }?.let { it to session.expiresAtMillis }
   }
 
   suspend fun updateLiveToken(sessionToken: String, expiresAtMillis: Long) {
@@ -321,6 +341,7 @@ class StaffSessionStore(
       prefs[Keys.AUTH_MODE] = AuthSessionMode.NONE.name
       prefs[Keys.EXPIRES_AT] = 0L
       prefs.remove(Keys.RECOVERY_REASON)
+      prefs.remove(Keys.ENC_PAY_LATER)
       prefs.remove(Keys.ENC_SESSION_TOKEN)
       prefs.remove(Keys.ENC_ACCOUNT_SCOPE)
       prefs.remove(Keys.ENC_STAFF_ID)
@@ -401,6 +422,7 @@ class StaffSessionStore(
 
   private fun removeAllSensitiveKeys(prefs: MutablePreferences) {
     removeLegacyPlaintextKeys(prefs)
+    prefs.remove(Keys.ENC_PAY_LATER)
     prefs.remove(Keys.ENC_SESSION_TOKEN)
     prefs.remove(Keys.ENC_ACCOUNT_SCOPE)
     prefs.remove(Keys.ENC_STAFF_ID)
