@@ -40,6 +40,7 @@ import com.example.data.sync.OrderDraftItem
 import com.example.data.sync.SyncStatus
 import com.example.data.sync.TenantWriteGuard
 import com.example.security.ApprovalToken
+import com.example.security.PayLater
 import com.example.security.GoogleSignInOutcome
 import com.example.service.ServeDeskAlertService
 import java.security.MessageDigest
@@ -756,7 +757,8 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
       staffId = session.staffId,
       staffEmail = resolvedEmail,
       staffName = resolvedName,
-      expiresAtMillis = session.expiresAtMillis
+      expiresAtMillis = session.expiresAtMillis,
+      payLaterKeys = session.restaurants.filter { it.payLaterSecret.length == 64 }.associate { it.id to it.payLaterSecret }
     )
     repo.applyLiveSessionToCache(
       accountScope = accountScope,
@@ -905,6 +907,9 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
         activeAccountGuardScope = accountScope
         activeRestaurantGuardId = accepted.restaurantId
 
+        if (accepted.payLaterSecret.length == 64) {
+          sessionStore.addPayLaterKey(accountScope, accepted.restaurantId, accepted.payLaterSecret)
+        }
         repo.applyAcceptedInviteToCache(
           accountScope = accountScope,
           staffName = staffName,
@@ -1467,22 +1472,32 @@ class WaiterViewModel(application: Application) : AndroidViewModel(application) 
       _checkoutProofError.value = "Checkout Approval QR is disabled by restaurant policy for ${state.activeRestaurant.name}."
       return
     }
+    val restaurant = state.activeRestaurant.id
+    val table = state.tables.firstOrNull { it.id == tableId && it.restaurantId == restaurant } ?: return
+    val epoch = restaurantEpoch
     viewModelScope.launch {
-      val token = sessionStore.getSessionSnapshot().sessionToken
-      val res = repo.issueCheckoutApprovalProof(
-        sessionToken = token,
-        restaurantId = state.activeRestaurant.id,
-        tableId = tableId,
-        actor = state.activeStaff
-      )
-      res.onSuccess { (proofToken, encoded) ->
-        _checkoutProofError.value = null
-        _checkoutProofState.value = ActiveCheckoutProof(proofToken, encoded)
-      }.onFailure { err ->
-        _checkoutProofState.value = null
-        handleApiFailure(err, restaurantId = state.activeRestaurant.id, isTenantAction = false)
-        _checkoutProofError.value = err.message ?: "Unable to issue approval QR"
+      val key = try {
+        sessionStore.payLaterKey(state.activeStaff.id, restaurant)
+      } catch (cancel: kotlinx.coroutines.CancellationException) {
+        throw cancel
+      } catch (_: Exception) { null }
+      if (epoch != restaurantEpoch || _subDestination.value != SubDestination.CheckoutApprovalQr(tableId)) return@launch
+      val now = System.currentTimeMillis()
+      if (key == null || !key.first.matches(Regex("[a-f0-9]{64}")) || now >= key.second) {
+        clearCheckoutApprovalQr()
+        _checkoutProofError.value = "Sign in again to enable Pay Later."
+        return@launch
       }
+      val start = now / PayLater.STEP * PayLater.STEP
+      val label = table.tableNumberLabel.ifBlank { table.tableNumber.toString() }
+      val payload = PayLater.payload(key.first, restaurant, label, now)
+      _checkoutProofError.value = null
+      _checkoutProofState.value = ActiveCheckoutProof(
+        ApprovalToken(restaurantId = restaurant, tableId = tableId, tableNumber = table.tableNumber,
+          waiterId = state.activeStaff.id, deviceKeyId = "TOTP", issuedAtMillis = start,
+          expiresAtMillis = minOf(start + PayLater.STEP, key.second), redemptionId = ""),
+        payload
+      )
     }
   }
 

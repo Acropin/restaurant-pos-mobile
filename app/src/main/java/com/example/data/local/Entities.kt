@@ -25,7 +25,7 @@ data class RestaurantEntity(
   val supportedActionsCsv: String = ""
 ) {
   val supportsCheckoutApprovalQr: Boolean
-    get() = checkoutApprovalEnabled
+    get() = checkoutApprovalEnabled || "PAY_LATER_TOTP" in supportedActions
 
   val supportedActions: Set<String>
     get() = supportedActionsCsv

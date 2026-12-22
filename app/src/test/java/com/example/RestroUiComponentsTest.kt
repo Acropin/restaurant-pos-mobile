@@ -131,6 +131,7 @@ class RestroUiComponentsTest {
           uiState = WaiterUiState(
             authMode = AuthSessionMode.RESTRO_LIVE,
             isSignedOut = false,
+            hasActiveMembership = true,
             activeStaff = sampleStaff,
             activeRestaurant = sampleRestaurant,
             tables = listOf(table1)
